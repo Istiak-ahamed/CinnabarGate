@@ -4,6 +4,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
 import type { HealthResponse, ServiceStatus } from "../core/types.js";
+import { ProviderRegistry } from "./providers.js";
+import { createProvidersRouter } from "./routes/providers.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -20,10 +22,14 @@ const MIME_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-export function createApp(config: AppConfig, options?: { webDistDir?: string }): Hono {
+export function createApp(
+  config: AppConfig,
+  options?: { webDistDir?: string; registry?: ProviderRegistry; fetchImpl?: typeof fetch },
+): Hono {
   const app = new Hono();
   const startedAt = Date.now();
   const webDistDir = options?.webDistDir ?? path.resolve(process.cwd(), "dist/web");
+  const registry = options?.registry ?? new ProviderRegistry();
 
   app.use(
     "/api/*",
@@ -51,11 +57,11 @@ export function createApp(config: AppConfig, options?: { webDistDir?: string }):
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 1,
+      phase: 2,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
-        providers: false,
+        providers: true,
         proxy: false,
         routing: false,
         logging: false,
@@ -66,6 +72,8 @@ export function createApp(config: AppConfig, options?: { webDistDir?: string }):
     };
     return c.json(body);
   });
+
+  app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl));
 
   // Serve built dashboard static assets when dist/web exists
   app.get("*", (c) => {

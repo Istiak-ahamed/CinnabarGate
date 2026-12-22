@@ -26,9 +26,9 @@ describe("createApp", () => {
       mode: string;
       features: Record<string, boolean>;
     };
-    expect(body.phase).toBe(1);
+    expect(body.phase).toBe(2);
     expect(body.mode).toBe("local-first");
-    expect(body.features.providers).toBe(false);
+    expect(body.features.providers).toBe(true);
   });
 
   it("returns JSON 404 for unknown API paths", async () => {

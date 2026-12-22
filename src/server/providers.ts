@@ -1,0 +1,215 @@
+import {
+  CustomProviderInputSchema,
+  PROVIDER_PRESETS,
+  type CustomProviderInput,
+  type ProviderGroup,
+  type ProviderPreset,
+  type ValidationResult,
+} from "../core/providers.js";
+
+function joinUrl(baseUrl: string, subPath: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  const suffix = subPath.startsWith("/") ? subPath : `/${subPath}`;
+  return `${base}${suffix}`;
+}
+
+function extractModelIds(payload: unknown): string[] {
+  if (!payload || typeof payload !== "object") return [];
+  const data = (payload as { data?: unknown }).data;
+  if (Array.isArray(data)) {
+    return data
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "id" in item && typeof item.id === "string") {
+          return item.id;
+        }
+        return null;
+      })
+      .filter((id): id is string => Boolean(id));
+  }
+  if (Array.isArray(payload)) {
+    return payload
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "id" in item && typeof item.id === "string") {
+          return item.id;
+        }
+        if (item && typeof item === "object" && "name" in item && typeof item.name === "string") {
+          return item.name;
+        }
+        return null;
+      })
+      .filter((id): id is string => Boolean(id));
+  }
+  return [];
+}
+
+export class ProviderRegistry {
+  private readonly presets: ProviderPreset[];
+  private readonly customProviders = new Map<string, ProviderPreset>();
+
+  constructor(presets: ProviderPreset[] = PROVIDER_PRESETS) {
+    this.presets = [...presets];
+  }
+
+  list(): ProviderPreset[] {
+    return [...this.presets, ...this.customProviders.values()];
+  }
+
+  listGrouped(): Record<ProviderGroup, ProviderPreset[]> {
+    const grouped: Record<ProviderGroup, ProviderPreset[]> = {
+      keyless: [],
+      free: [],
+      paid: [],
+      custom: [],
+    };
+    for (const provider of this.list()) {
+      grouped[provider.group].push(provider);
+    }
+    return grouped;
+  }
+
+  get(id: string): ProviderPreset | undefined {
+    const preset = this.presets.find((p) => p.id === id);
+    if (preset) return preset;
+    return this.customProviders.get(id);
+  }
+
+  addCustom(raw: CustomProviderInput): ProviderPreset {
+    const parsed = CustomProviderInputSchema.parse(raw);
+    if (this.get(parsed.id)) {
+      throw new Error(`Provider with id "${parsed.id}" already exists`);
+    }
+    const entry: ProviderPreset = {
+      id: parsed.id,
+      name: parsed.name,
+      group: "custom",
+      protocol: parsed.protocol,
+      baseUrl: parsed.baseUrl.replace(/\/+$/, ""),
+      modelsPath: parsed.modelsPath,
+      chatPath: parsed.chatPath,
+      requiresKey: parsed.requiresKey,
+      verification: "unverified",
+      notes: parsed.notes,
+      isCustom: true,
+    };
+    this.customProviders.set(entry.id, entry);
+    return entry;
+  }
+
+  removeCustom(id: string): boolean {
+    return this.customProviders.delete(id);
+  }
+
+  async validateProvider(
+    id: string,
+    apiKey?: string,
+    options?: { timeoutMs?: number; fetchImpl?: typeof fetch },
+  ): Promise<ValidationResult> {
+    const provider = this.get(id);
+    if (!provider) {
+      throw new Error(`Unknown provider "${id}"`);
+    }
+
+    const fetchFn = options?.fetchImpl ?? fetch;
+    const timeoutMs = options?.timeoutMs ?? 8000;
+    const checkedUrl = joinUrl(provider.baseUrl, provider.modelsPath);
+    const headers: Record<string, string> = { Accept: "application/json" };
+
+    if (apiKey && apiKey.trim().length > 0) {
+      const trimmed = apiKey.trim();
+      if (provider.protocol === "anthropic") {
+        headers["x-api-key"] = trimmed;
+        headers["anthropic-version"] = "2023-06-01";
+      } else {
+        headers.Authorization = `Bearer ${trimmed}`;
+      }
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const start = Date.now();
+
+    try {
+      const res = await fetchFn(checkedUrl, {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+      const latencyMs = Date.now() - start;
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          providerId: id,
+          ok: false,
+          status: apiKey && apiKey.trim().length > 0 ? "auth_invalid" : "auth_required",
+          statusCode: res.status,
+          latencyMs,
+          modelCount: 0,
+          models: [],
+          checkedUrl,
+          checkedAt: new Date().toISOString(),
+          error:
+            apiKey && apiKey.trim().length > 0
+              ? `HTTP ${res.status}: API key rejected`
+              : `HTTP ${res.status}: API key required`,
+        };
+      }
+
+      if (!res.ok) {
+        return {
+          providerId: id,
+          ok: false,
+          status: "error",
+          statusCode: res.status,
+          latencyMs,
+          modelCount: 0,
+          models: [],
+          checkedUrl,
+          checkedAt: new Date().toISOString(),
+          error: `HTTP ${res.status} from ${checkedUrl}`,
+        };
+      }
+
+      const contentType = res.headers.get("content-type") ?? "";
+      let models: string[] = [];
+      if (contentType.includes("json")) {
+        const json = (await res.json()) as unknown;
+        models = extractModelIds(json);
+      }
+
+      return {
+        providerId: id,
+        ok: true,
+        status: "online",
+        statusCode: res.status,
+        latencyMs,
+        modelCount: models.length,
+        models: models.slice(0, 100),
+        checkedUrl,
+        checkedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      const latencyMs = Date.now() - start;
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      return {
+        providerId: id,
+        ok: false,
+        status: "unreachable",
+        statusCode: null,
+        latencyMs,
+        modelCount: 0,
+        models: [],
+        checkedUrl,
+        checkedAt: new Date().toISOString(),
+        error: isAbort
+          ? `Timeout after ${timeoutMs}ms`
+          : err instanceof Error
+            ? err.message
+            : "Network error",
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}

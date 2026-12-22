@@ -12,6 +12,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { HealthResponse, NavSection, ServiceStatus } from "../core/types";
+import { ProvidersView } from "./components/ProvidersView";
 
 interface NavItem {
   id: NavSection;
@@ -212,7 +213,9 @@ export function App() {
             </div>
           )}
 
-          {activeNav !== "overview" && (
+          {activeNav === "providers" && <ProvidersView />}
+
+          {activeNav !== "overview" && activeNav !== "providers" && (
             <div className="mx-auto max-w-2xl rounded-lg border border-[#2A2A32] bg-[#141418] p-8 text-center">
               <h2 className="text-base font-semibold">{currentItem.label}</h2>
               <p className="mt-2 text-sm text-[#8C8A87]">
