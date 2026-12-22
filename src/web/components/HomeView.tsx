@@ -141,7 +141,7 @@ export function HomeView({
           <div className="mt-2 text-2xl font-semibold text-[#F3F1EE]">
             {budget?.enabledProviderCount ?? 0}
             <span className="ml-1.5 text-xs font-normal text-[#8C8A87]">
-              / {status?.providerCount ?? 33} presets
+              / {status?.providerCount ?? 99} presets
             </span>
           </div>
           <div className="mt-1 text-xs text-[#8C8A87]">Keyless + keys configured</div>
@@ -149,7 +149,7 @@ export function HomeView({
 
         <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-4">
           <div className="text-[11px] uppercase tracking-wider text-[#8C8A87]">Catalog Models</div>
-          <div className="mt-2 text-2xl font-semibold text-[#F3F1EE]">{status?.modelCount ?? 16}</div>
+          <div className="mt-2 text-2xl font-semibold text-[#F3F1EE]">{status?.modelCount ?? 118}</div>
           <div className="mt-1 text-xs text-[#8C8A87]">Documented preset specs</div>
         </div>
 
@@ -204,7 +204,7 @@ export function HomeView({
           <Bot className="h-5 w-5 shrink-0 text-[#E34234]" />
           <div>
             <div className="text-sm font-medium text-[#F3F1EE]">Setup Coding Agent</div>
-            <div className="text-[11px] text-[#8C8A87]">12 agents + .bak backup</div>
+            <div className="text-[11px] text-[#8C8A87]">21 agents + .bak backup</div>
           </div>
         </button>
 

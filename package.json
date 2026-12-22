@@ -1,6 +1,6 @@
 {
   "name": "cinnabargate",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Local-First OpenAI & Anthropic LLM Gateway",
   "author": "Istiak-ahamed <istiak@cinnabargate.dev>",
   "type": "module",

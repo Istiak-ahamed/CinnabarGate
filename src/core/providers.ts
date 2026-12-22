@@ -1,5 +1,10 @@
 import fs from "node:fs";
 import { z } from "zod";
+import {
+  EXTRA_CATALOG_MODELS,
+  EXTRA_FREELLMAPI_PROVIDERS,
+  EXTRA_OPENROUTER_FREE_MODELS,
+} from "./catalog-extra.js";
 
 export const ProviderGroupSchema = z.enum(["keyless", "free", "paid", "custom", "search"]);
 export type ProviderGroup = z.infer<typeof ProviderGroupSchema>;
@@ -192,7 +197,8 @@ export interface MonthlyTokenBudget {
  * - Dynamic, credit-based, or unpublished quotas stay `null` ("unpublished").
  * - Dead/retired providers (e.g., GitHub Models free tier, Auray) are excluded.
  */
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+export const PROVIDER_PRESETS: ProviderPreset[] = (() => {
+  const base: ProviderPreset[] = [
   // ---- Group 1: Keyless / Local ----
   {
     id: "pollinations",
@@ -1002,4 +1008,56 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [],
     isCustom: false,
   },
-];
+  ];
+
+  // Merge extra real FreeLLMAPI providers without duplicating IDs
+  const seenIds = new Set(base.map((p) => p.id));
+  for (const extra of EXTRA_FREELLMAPI_PROVIDERS) {
+    if (!seenIds.has(extra.id)) {
+      seenIds.add(extra.id);
+      base.push(extra);
+    }
+  }
+
+  // Enrich OpenRouter with real :free catalog models
+  const openrouter = base.find((p) => p.id === "openrouter");
+  if (openrouter) {
+    const seenModels = new Set(openrouter.models.map((m) => m.id));
+    for (const modelId of EXTRA_OPENROUTER_FREE_MODELS) {
+      if (!seenModels.has(modelId)) {
+        seenModels.add(modelId);
+        openrouter.models.push({
+          id: modelId,
+          contextWindow: null,
+          monthlyTokenLimit: null,
+          rpm: null,
+          rpd: null,
+          modality: "chat",
+          quotaSource: "OpenRouter :free catalog (FreeLLMAPI reference)",
+        });
+      }
+    }
+  }
+
+  // Enrich Hugging Face Router with real catalog models
+  const hf = base.find((p) => p.id === "huggingface");
+  if (hf) {
+    const seenModels = new Set(hf.models.map((m) => m.id));
+    for (const modelId of EXTRA_CATALOG_MODELS) {
+      if (!seenModels.has(modelId)) {
+        seenModels.add(modelId);
+        hf.models.push({
+          id: modelId,
+          contextWindow: null,
+          monthlyTokenLimit: null,
+          rpm: null,
+          rpd: null,
+          modality: "chat",
+          quotaSource: "FreeLLMAPI catalog reference (dynamic quota)",
+        });
+      }
+    }
+  }
+
+  return base;
+})();

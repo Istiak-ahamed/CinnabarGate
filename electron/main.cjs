@@ -272,12 +272,24 @@ function createWindow() {
     backgroundColor: "#0B0B0D",
     title: "CinnabarGate — Local-First LLM Gateway",
     icon: iconPath,
-    autoHideMenuBar: true,
+    frame: false,
+    titleBarStyle: "hidden",
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, "preload.cjs"),
     },
+  });
+
+  mainWindow.on("maximize", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("window:maximizeChanged", true);
+    }
+  });
+  mainWindow.on("unmaximize", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("window:maximizeChanged", false);
+    }
   });
 
   // Immediately render splash screen so the user never sees a blank black window
@@ -463,6 +475,28 @@ function registerIpc() {
     stopGatewayServer();
     autoUpdater.quitAndInstall();
     return { ok: true };
+  });
+
+  ipcMain.handle("window:minimize", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+
+  ipcMain.handle("window:maximizeToggle", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+      return false;
+    }
+    mainWindow.maximize();
+    return true;
+  });
+
+  ipcMain.handle("window:close", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+
+  ipcMain.handle("window:isMaximized", () => {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized());
   });
 }
 

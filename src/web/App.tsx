@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bot, KeyRound, LayoutDashboard, MessageSquare, Route, ScrollText, Server, Settings, Sparkles, Wrench } from "lucide-react";
+import {
+  Bot,
+  KeyRound,
+  LayoutDashboard,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Route,
+  ScrollText,
+  Server,
+  Settings,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
 import type { HealthResponse, NavSection, ServiceStatus } from "../core/types";
 import { TopMenuBar } from "./components/TopMenuBar";
 import { ToastCenter, type ToastItem } from "./components/ToastCenter";
@@ -21,6 +34,7 @@ import { OnboardingModal } from "./components/OnboardingModal";
 import type { UpdaterEvent } from "./desktop";
 
 const ONBOARDING_STORAGE_KEY = "cinnabargate_onboarding_v1_done";
+const SIDEBAR_STORAGE_KEY = "cinnabargate_sidebar_collapsed";
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }> = [
   { id: "overview", label: "Home", icon: LayoutDashboard },
@@ -36,7 +50,25 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashb
 
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSection>("overview");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,11 +137,14 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
         e.preventDefault();
         setShowAddKey(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebar();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleSidebar]);
 
   async function clearPressure() {
     const res = await fetch("/api/resilience");
@@ -160,7 +195,7 @@ export function App() {
         onOpenFaq={() => setShowFaq(true)}
         onOpenUserProviders={() => setShowUserProviders(true)}
         onReplayTutorial={() => setShowOnboarding(true)}
-        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onToggleSidebar={toggleSidebar}
         onClearPressure={() => void clearPressure()}
         onRunDoctor={() => void runDoctor()}
         onCheckUpdates={() => void checkUpdates()}
@@ -169,51 +204,82 @@ export function App() {
       />
 
       <div className="flex min-h-0 flex-1">
-        {sidebarOpen && (
-          <aside className="flex w-56 shrink-0 flex-col border-r border-[#2A2A32] bg-[#141418]">
-            <div className="flex h-14 items-center gap-2.5 border-b border-[#2A2A32] px-4">
-              <div className="flex h-7 w-7 items-center justify-center rounded bg-[#dc4c2e] text-xs font-bold text-[#F3F1EE]">
-                CG
+        <aside
+          className={`flex shrink-0 flex-col border-r border-[#2A2A32] bg-[#141418] transition-[width] duration-150 ${
+            sidebarCollapsed ? "w-[56px]" : "w-[232px]"
+          }`}
+        >
+          {/* Exact h-14 (56px) box-border to align seamlessly with main page header border */}
+          <div
+            className={`box-border flex h-14 shrink-0 items-center border-b border-[#2A2A32] ${
+              sidebarCollapsed ? "justify-center px-1" : "justify-between px-4"
+            }`}
+          >
+            {!sidebarCollapsed && (
+              <div className="flex items-center gap-2.5 overflow-hidden">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[#dc4c2e] text-xs font-bold text-[#F3F1EE]">
+                  CG
+                </div>
+                <div className="truncate">
+                  <div className="truncate text-sm font-semibold tracking-tight">CinnabarGate</div>
+                  <div className="truncate text-[10px] text-[#8C8A87]">
+                    v{health?.version ?? "1.1.1"} · Local-First
+                  </div>
+                </div>
               </div>
-              <div>
-                <div className="text-sm font-semibold tracking-tight">CinnabarGate</div>
-                <div className="text-[10px] text-[#8C8A87]">v{health?.version ?? "1.1.0"} · Local-First</div>
-              </div>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8C8A87] hover:bg-[#1E1E24] hover:text-[#F3F1EE]"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
+          </div>
 
-            <nav className="flex-1 space-y-0.5 overflow-y-auto p-2.5">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const isActive = item.id === activeNav;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveNav(item.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-xs transition-colors ${
-                      isActive
-                        ? "bg-[#dc4c2e]/15 font-medium text-[#e8532e]"
-                        : "text-[#8C8A87] hover:bg-[#1E1E24] hover:text-[#F3F1EE]"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </nav>
+          <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.id === activeNav;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveNav(item.id)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`flex w-full items-center rounded-md py-2 text-xs transition-colors ${
+                    sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-3"
+                  } ${
+                    isActive
+                      ? "bg-[#dc4c2e]/15 font-medium text-[#e8532e]"
+                      : "text-[#8C8A87] hover:bg-[#1E1E24] hover:text-[#F3F1EE]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
 
+          {!sidebarCollapsed && (
             <div className="border-t border-[#2A2A32] p-3 text-[11px] text-[#8C8A87]">
               <div className="font-mono text-[#F3F1EE]">{status?.bind ?? "127.0.0.1:4100"}</div>
               <div className="mt-0.5">
-                {status?.providerCount ?? 39} providers · {status?.modelCount ?? 20} models
+                {status?.providerCount ?? 99} providers · {status?.modelCount ?? 118} models
               </div>
             </div>
-          </aside>
-        )}
+          )}
+        </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#2A2A32] bg-[#141418]/70 px-6">
+          {/* Exact h-14 (56px) box-border to align seamlessly with sidebar header border */}
+          <header className="box-border flex h-14 shrink-0 items-center justify-between border-b border-[#2A2A32] bg-[#141418]/70 px-6">
             <h1 className="text-sm font-semibold tracking-tight">{currentItem.label}</h1>
             <button
               type="button"

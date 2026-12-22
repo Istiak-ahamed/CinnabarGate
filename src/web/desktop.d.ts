@@ -24,6 +24,11 @@ export interface CinnabarDesktopBridge {
   installUpdate: () => Promise<{ ok: boolean }>;
   openUninstaller: () => Promise<{ ok: boolean; reason?: string }>;
   openLogsDir: () => Promise<boolean>;
+  windowMinimize: () => Promise<void>;
+  windowMaximizeToggle: () => Promise<boolean>;
+  windowClose: () => Promise<void>;
+  windowIsMaximized: () => Promise<boolean>;
+  onMaximizeChanged: (cb: (isMaximized: boolean) => void) => () => void;
   onUpdaterEvent: (cb: (event: UpdaterEvent) => void) => () => void;
 }
 
