@@ -16,6 +16,7 @@ import { ProvidersView } from "./components/ProvidersView";
 import { KeysView } from "./components/KeysView";
 import { RoutingView } from "./components/RoutingView";
 import { LogsView } from "./components/LogsView";
+import { AgentsView } from "./components/AgentsView";
 
 interface NavItem {
   id: NavSection;
@@ -220,12 +221,14 @@ export function App() {
           {activeNav === "keys" && <KeysView />}
           {activeNav === "routing" && <RoutingView />}
           {activeNav === "logs" && <LogsView />}
+          {activeNav === "agents" && <AgentsView />}
 
           {activeNav !== "overview" &&
             activeNav !== "providers" &&
             activeNav !== "keys" &&
             activeNav !== "routing" &&
-            activeNav !== "logs" && (
+            activeNav !== "logs" &&
+            activeNav !== "agents" && (
             <div className="mx-auto max-w-2xl rounded-lg border border-[#2A2A32] bg-[#141418] p-8 text-center">
               <h2 className="text-base font-semibold">{currentItem.label}</h2>
               <p className="mt-2 text-sm text-[#8C8A87]">
