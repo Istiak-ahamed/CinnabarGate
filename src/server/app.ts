@@ -3,6 +3,7 @@ import path from "node:path";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
+import { buildOpenApiSpec } from "../core/openapi.js";
 import type { HealthResponse, ServiceStatus } from "../core/types.js";
 import { ProviderRegistry } from "./providers.js";
 import { KeyManager } from "./keyManager.js";
@@ -11,6 +12,7 @@ import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
+import { ExactHashCache } from "./cache.js";
 import { createProvidersRouter } from "./routes/providers.js";
 import { createKeysRouter } from "./routes/keys.js";
 import { createV1Router } from "./routes/v1.js";
@@ -18,6 +20,7 @@ import { createResilienceRouter } from "./routes/health.js";
 import { createRoutingRouter } from "./routes/routing.js";
 import { createLogsRouter } from "./routes/logs.js";
 import { createAgentsRouter } from "./routes/agents.js";
+import { createToolsRouter } from "./routes/tools.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -56,6 +59,7 @@ export function createApp(
   const logger =
     options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
   const agentConfigurator = new AgentConfigurator();
+  const cache = new ExactHashCache();
 
   app.use(
     "/api/*",
@@ -83,7 +87,7 @@ export function createApp(
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 9,
+      phase: 10,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
@@ -93,11 +97,13 @@ export function createApp(
         logging: true,
         agents: true,
         playground: true,
-        localExtras: false,
+        localExtras: true,
       },
     };
     return c.json(body);
   });
+
+  app.get("/openapi.json", (c) => c.json(buildOpenApiSpec(`http://${config.host}:${config.port}`)));
 
   app.use("/v1/*", async (c, next) => {
     const start = Date.now();
@@ -121,6 +127,7 @@ export function createApp(
   app.route("/api/routing", createRoutingRouter(routingEngine));
   app.route("/api/logs", createLogsRouter(logger));
   app.route("/api/agents", createAgentsRouter(agentConfigurator));
+  app.route("/api/tools", createToolsRouter(cache));
   app.route("/v1", createV1Router(proxy));
 
   // Serve built dashboard static assets when dist/web exists
