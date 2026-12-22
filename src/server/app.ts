@@ -9,11 +9,13 @@ import { KeyManager } from "./keyManager.js";
 import { GatewayProxy } from "./proxy.js";
 import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
+import { RequestLogger } from "./logger.js";
 import { createProvidersRouter } from "./routes/providers.js";
 import { createKeysRouter } from "./routes/keys.js";
 import { createV1Router } from "./routes/v1.js";
 import { createResilienceRouter } from "./routes/health.js";
 import { createRoutingRouter } from "./routes/routing.js";
+import { createLogsRouter } from "./routes/logs.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -36,6 +38,7 @@ export function createApp(
     webDistDir?: string;
     registry?: ProviderRegistry;
     keyManager?: KeyManager;
+    logger?: RequestLogger;
     fetchImpl?: typeof fetch;
   },
 ): Hono {
@@ -48,6 +51,8 @@ export function createApp(
   const breaker = new CircuitBreaker();
   const scorer = new LiveScorer();
   const routingEngine = new RoutingEngine(registry, scorer);
+  const logger =
+    options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
 
   app.use(
     "/api/*",
@@ -75,14 +80,14 @@ export function createApp(
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 6,
+      phase: 7,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
         providers: true,
         proxy: true,
         routing: true,
-        logging: false,
+        logging: true,
         agents: false,
         playground: false,
         localExtras: false,
@@ -91,10 +96,27 @@ export function createApp(
     return c.json(body);
   });
 
+  app.use("/v1/*", async (c, next) => {
+    const start = Date.now();
+    await next();
+    logger.log({
+      timestamp: new Date().toISOString(),
+      method: c.req.method,
+      path: c.req.path,
+      providerId: c.res.headers.get("x-cinnabar-provider") ?? "gateway",
+      model: "-",
+      statusCode: c.res.status,
+      latencyMs: Date.now() - start,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+  });
+
   app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl));
   app.route("/api/keys", createKeysRouter(keyManager));
   app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/api/routing", createRoutingRouter(routingEngine));
+  app.route("/api/logs", createLogsRouter(logger));
   app.route("/v1", createV1Router(proxy));
 
   // Serve built dashboard static assets when dist/web exists
