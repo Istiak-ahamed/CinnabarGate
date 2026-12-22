@@ -7,9 +7,11 @@ import type { HealthResponse, ServiceStatus } from "../core/types.js";
 import { ProviderRegistry } from "./providers.js";
 import { KeyManager } from "./keyManager.js";
 import { GatewayProxy } from "./proxy.js";
+import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { createProvidersRouter } from "./routes/providers.js";
 import { createKeysRouter } from "./routes/keys.js";
 import { createV1Router } from "./routes/v1.js";
+import { createResilienceRouter } from "./routes/health.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -41,6 +43,8 @@ export function createApp(
   const registry = options?.registry ?? new ProviderRegistry();
   const keyManager = options?.keyManager ?? new KeyManager({ masterKey: config.masterKey });
   const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl);
+  const breaker = new CircuitBreaker();
+  const scorer = new LiveScorer();
 
   app.use(
     "/api/*",
@@ -68,7 +72,7 @@ export function createApp(
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 4,
+      phase: 5,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
@@ -86,6 +90,7 @@ export function createApp(
 
   app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl));
   app.route("/api/keys", createKeysRouter(keyManager));
+  app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/v1", createV1Router(proxy));
 
   // Serve built dashboard static assets when dist/web exists

@@ -26,7 +26,7 @@ describe("createApp", () => {
       mode: string;
       features: Record<string, boolean>;
     };
-    expect(body.phase).toBe(4);
+    expect(body.phase).toBe(5);
     expect(body.mode).toBe("local-first");
     expect(body.features.providers).toBe(true);
     expect(body.features.proxy).toBe(true);
