@@ -5,7 +5,9 @@ import { cors } from "hono/cors";
 import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
 import type { HealthResponse, ServiceStatus } from "../core/types.js";
 import { ProviderRegistry } from "./providers.js";
+import { KeyManager } from "./keyManager.js";
 import { createProvidersRouter } from "./routes/providers.js";
+import { createKeysRouter } from "./routes/keys.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -24,12 +26,18 @@ const MIME_TYPES: Record<string, string> = {
 
 export function createApp(
   config: AppConfig,
-  options?: { webDistDir?: string; registry?: ProviderRegistry; fetchImpl?: typeof fetch },
+  options?: {
+    webDistDir?: string;
+    registry?: ProviderRegistry;
+    keyManager?: KeyManager;
+    fetchImpl?: typeof fetch;
+  },
 ): Hono {
   const app = new Hono();
   const startedAt = Date.now();
   const webDistDir = options?.webDistDir ?? path.resolve(process.cwd(), "dist/web");
   const registry = options?.registry ?? new ProviderRegistry();
+  const keyManager = options?.keyManager ?? new KeyManager({ masterKey: config.masterKey });
 
   app.use(
     "/api/*",
@@ -57,12 +65,12 @@ export function createApp(
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 2,
+      phase: 3,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
         providers: true,
-        proxy: false,
+        proxy: true,
         routing: false,
         logging: false,
         agents: false,
@@ -74,6 +82,7 @@ export function createApp(
   });
 
   app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl));
+  app.route("/api/keys", createKeysRouter(keyManager));
 
   // Serve built dashboard static assets when dist/web exists
   app.get("*", (c) => {
