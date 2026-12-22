@@ -1,0 +1,36 @@
+appId: dev.cinnabargate.desktop
+productName: CinnabarGate
+copyright: Copyright © 2026 CinnabarGate
+directories:
+  output: release
+  buildResources: assets
+files:
+  - electron/**/*
+  - dist/server/**/*
+  - dist/web/**/*
+  - assets/icon.ico
+  - assets/icon.png
+  - assets/tray.png
+  - assets/cinnabargate.svg
+  - package.json
+  - "!**/*.map"
+asar: true
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: "${productName}-${version}-portable-${arch}.${ext}"

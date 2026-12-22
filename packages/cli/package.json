@@ -1,0 +1,14 @@
+{
+  "name": "@cinnabargate/cli",
+  "version": "0.1.0",
+  "description": "Command-line manager for CinnabarGate Local-First LLM Gateway",
+  "type": "module",
+  "bin": {
+    "cinnabargate": "./dist/index.js"
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "node ./scripts/build.mjs"
+  },
+  "license": "MIT"
+}

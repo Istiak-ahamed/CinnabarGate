@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Plus, RefreshCw, Trash2, AlertTriangle, XCircle } from "lucide-react";
-import type { ProviderGroup, ProviderPreset, ValidationResult } from "../../core/providers";
+import type {
+  MonthlyTokenBudget,
+  ProviderGroup,
+  ProviderPreset,
+  ValidationResult,
+} from "../../core/providers";
 
 const GROUP_TABS: { id: "all" | ProviderGroup; label: string }[] = [
   { id: "all", label: "All" },
@@ -12,6 +17,7 @@ const GROUP_TABS: { id: "all" | ProviderGroup; label: string }[] = [
 
 export function ProvidersView() {
   const [providers, setProviders] = useState<ProviderPreset[]>([]);
+  const [budget, setBudget] = useState<MonthlyTokenBudget | null>(null);
   const [groupFilter, setGroupFilter] = useState<"all" | ProviderGroup>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,8 +39,12 @@ export function ProvidersView() {
     try {
       const res = await fetch("/api/providers");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { providers: ProviderPreset[] };
+      const data = (await res.json()) as {
+        providers: ProviderPreset[];
+        monthlyTokenBudget?: MonthlyTokenBudget;
+      };
       setProviders(data.providers);
+      if (data.monthlyTokenBudget) setBudget(data.monthlyTokenBudget);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load providers");
@@ -112,6 +122,44 @@ export function ProvidersView() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      {budget && (
+        <section className="rounded-lg border border-[#2A2A32] bg-[#141418] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-[#8C8A87]">
+                Monthly Token Budget (Enabled / Connected Providers Only)
+              </div>
+              <div className="mt-1 text-2xl font-semibold text-[#F3F1EE]">
+                {budget.totalMonthlyTokens > 0
+                  ? `${(budget.totalMonthlyTokens / 1_000_000).toFixed(1)}M tokens / mo`
+                  : "0 published tokens / mo"}
+              </div>
+              <div className="mt-1 text-xs text-[#8C8A87]">
+                {budget.enabledProviderCount} connected provider(s) · {budget.publishedQuotaModels}{" "}
+                model(s) with published monthly limits · Unconfigured providers excluded
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {budget.byProvider.map((bp) => (
+                <span
+                  key={bp.providerId}
+                  className="rounded border border-[#2A2A32] bg-[#1E1E24] px-2 py-1 text-[11px] text-[#F3F1EE]"
+                >
+                  {bp.name}:{" "}
+                  <span className="text-[#2E9E6B]">
+                    {bp.monthlyTokens > 0
+                      ? `${(bp.monthlyTokens / 1_000_000).toFixed(1)}M`
+                      : bp.reason === "keyless"
+                        ? "keyless"
+                        : "rate-limited"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {GROUP_TABS.map((tab) => (
@@ -240,6 +288,24 @@ export function ProvidersView() {
                     </div>
                     <div className="mt-1 truncate font-mono text-xs text-[#8C8A87]">{p.baseUrl}</div>
                     {p.notes && <div className="mt-1 text-xs text-[#8C8A87]">{p.notes}</div>}
+                    {p.models && p.models.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {p.models.map((m) => (
+                          <span
+                            key={m.id}
+                            title={m.quotaSource}
+                            className="rounded border border-[#2A2A32] bg-[#0B0B0D] px-2 py-0.5 font-mono text-[10px] text-[#8C8A87]"
+                          >
+                            {m.id}
+                            {m.monthlyTokenLimit
+                              ? ` · ${(m.monthlyTokenLimit / 1_000_000).toFixed(0)}M/mo`
+                              : m.rpd
+                                ? ` · ${m.rpd} rpd`
+                                : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">

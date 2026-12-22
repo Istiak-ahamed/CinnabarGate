@@ -90,6 +90,9 @@ export function createApp(
       phase: 10,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
+      providerCount: registry.list().length,
+      modelCount: registry.totalCatalogModels(),
+      monthlyTokenBudget: registry.computeMonthlyTokenBudget(keyManager),
       features: {
         providers: true,
         proxy: true,
@@ -121,7 +124,7 @@ export function createApp(
     });
   });
 
-  app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl));
+  app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl, keyManager));
   app.route("/api/keys", createKeysRouter(keyManager));
   app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/api/routing", createRoutingRouter(routingEngine));

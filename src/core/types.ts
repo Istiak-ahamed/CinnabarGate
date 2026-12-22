@@ -1,3 +1,5 @@
+import type { MonthlyTokenBudget } from "./providers.js";
+
 export type NavSection =
   | "overview"
   | "providers"
@@ -35,5 +37,8 @@ export interface ServiceStatus {
   phase: number;
   mode: "local-first";
   bind: string;
+  providerCount?: number;
+  modelCount?: number;
+  monthlyTokenBudget?: MonthlyTokenBudget;
   features: FeatureFlags;
 }

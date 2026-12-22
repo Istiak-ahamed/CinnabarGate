@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/core/config.js";
 import { createApp } from "../src/server/app.js";
 import { ProviderRegistry } from "../src/server/providers.js";
+import { KeyManager } from "../src/server/keyManager.js";
 
 describe("ProviderRegistry", () => {
   it("exposes keyless, free, and paid presets", () => {
@@ -94,5 +95,29 @@ describe("ProviderRegistry", () => {
       body: JSON.stringify({ id: "BAD ID!", name: "Bad", baseUrl: "ftp://nope" }),
     });
     expect(badCustom.status).toBe(400);
+  });
+
+  it("computes monthly token budget summing ONLY enabled/connected providers", () => {
+    const registry = new ProviderRegistry();
+    const km = new KeyManager({ masterKey: "test-budget" });
+
+    // Without any API keys, only verified_open keyless provider (pollinations) is included (0 published monthly tokens)
+    const initial = registry.computeMonthlyTokenBudget(km);
+    expect(initial.enabledProviderCount).toBe(1);
+    expect(initial.totalMonthlyTokens).toBe(0);
+
+    // Adding a Groq key adds ONLY Groq's published 18M/mo (3M + 15M)
+    km.addProviderKey({
+      providerId: "groq",
+      label: "main",
+      apiKey: "gsk_test_1234567890",
+      enabled: true,
+      weight: 1,
+      priority: 1,
+    });
+    const withGroq = registry.computeMonthlyTokenBudget(km);
+    expect(withGroq.enabledProviderCount).toBe(2);
+    expect(withGroq.totalMonthlyTokens).toBe(18_000_000);
+    expect(withGroq.publishedQuotaModels).toBe(2);
   });
 });

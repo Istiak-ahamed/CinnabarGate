@@ -1,0 +1,21 @@
+{
+  "name": "@cinnabargate/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript / Node.js SDK for CinnabarGate Local-First LLM Gateway",
+  "type": "module",
+  "main": "./dist/cjs/index.cjs",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "require": "./dist/cjs/index.cjs"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "node ./scripts/build.mjs"
+  },
+  "license": "MIT"
+}

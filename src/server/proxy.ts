@@ -128,7 +128,11 @@ export class GatewayProxy {
     return headers;
   }
 
-  listModels(): { object: "list"; data: Array<Record<string, unknown>> } {
+  listModels(): {
+    object: "list";
+    data: Array<Record<string, unknown>>;
+    meta: { monthlyTokenBudget: ReturnType<ProviderRegistry["computeMonthlyTokenBudget"]> };
+  } {
     const now = Math.floor(Date.now() / 1000);
     const data: Array<Record<string, unknown>> = [
       { id: "cinnabar/auto", object: "model", created: now, owned_by: "cinnabargate" },
@@ -137,17 +141,41 @@ export class GatewayProxy {
     for (const p of this.registry.list()) {
       const hasKey = this.keyManager.getDecryptedProviderKeys(p.id).length > 0;
       if (!p.requiresKey || hasKey) {
-        data.push({
-          id: `${p.id}/default`,
-          object: "model",
-          created: now,
-          owned_by: p.id,
-          cinnabar_protocol: p.protocol,
-          cinnabar_group: p.group,
-        });
+        if (p.models && p.models.length > 0) {
+          for (const m of p.models) {
+            data.push({
+              id: `${p.id}/${m.id}`,
+              object: "model",
+              created: now,
+              owned_by: p.id,
+              cinnabar_protocol: p.protocol,
+              cinnabar_group: p.group,
+              context_window: m.contextWindow,
+              monthly_token_limit: m.monthlyTokenLimit,
+              rpm: m.rpm,
+              rpd: m.rpd,
+              quota_source: m.quotaSource,
+            });
+          }
+        } else {
+          data.push({
+            id: `${p.id}/default`,
+            object: "model",
+            created: now,
+            owned_by: p.id,
+            cinnabar_protocol: p.protocol,
+            cinnabar_group: p.group,
+          });
+        }
       }
     }
-    return { object: "list", data };
+    return {
+      object: "list",
+      data,
+      meta: {
+        monthlyTokenBudget: this.registry.computeMonthlyTokenBudget(this.keyManager),
+      },
+    };
   }
 
   async forwardChatCompletions(

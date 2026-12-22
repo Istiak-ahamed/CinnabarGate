@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { CustomProviderInputSchema } from "../../core/providers.js";
 import type { ProviderRegistry } from "../providers.js";
+import type { KeyManager } from "../keyManager.js";
 
 const ValidateBodySchema = z.object({
   apiKey: z.string().optional(),
@@ -10,6 +11,7 @@ const ValidateBodySchema = z.object({
 export function createProvidersRouter(
   registry: ProviderRegistry,
   fetchImpl?: typeof fetch,
+  keyManager?: KeyManager,
 ): Hono {
   const router = new Hono();
 
@@ -19,8 +21,12 @@ export function createProvidersRouter(
       providers,
       grouped: registry.listGrouped(),
       total: providers.length,
+      catalogModelCount: registry.totalCatalogModels(),
+      monthlyTokenBudget: registry.computeMonthlyTokenBudget(keyManager),
     });
   });
+
+  router.get("/budget", (c) => c.json(registry.computeMonthlyTokenBudget(keyManager)));
 
   router.get("/:id", (c) => {
     const provider = registry.get(c.req.param("id"));

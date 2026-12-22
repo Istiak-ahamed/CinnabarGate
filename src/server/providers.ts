@@ -2,10 +2,12 @@ import {
   CustomProviderInputSchema,
   PROVIDER_PRESETS,
   type CustomProviderInput,
+  type MonthlyTokenBudget,
   type ProviderGroup,
   type ProviderPreset,
   type ValidationResult,
 } from "../core/providers.js";
+import type { KeyManager } from "./keyManager.js";
 
 function joinUrl(baseUrl: string, subPath: string): string {
   const base = baseUrl.replace(/\/+$/, "");
@@ -90,6 +92,7 @@ export class ProviderRegistry {
       chatPath: parsed.chatPath,
       requiresKey: parsed.requiresKey,
       verification: "unverified",
+      models: parsed.notes ? [] : [],
       notes: parsed.notes,
       isCustom: true,
     };
@@ -99,6 +102,60 @@ export class ProviderRegistry {
 
   removeCustom(id: string): boolean {
     return this.customProviders.delete(id);
+  }
+
+  /**
+   * Computes the published monthly token budget summing ONLY enabled/connected providers:
+   * - Keyless providers marked `verified_open`
+   * - Any provider with at least one enabled API key stored in KeyManager
+   * Unconfigured/disabled providers never inflate the total.
+   */
+  computeMonthlyTokenBudget(keyManager?: KeyManager): MonthlyTokenBudget {
+    let totalMonthlyTokens = 0;
+    let enabledProviderCount = 0;
+    let enabledModelCount = 0;
+    let publishedQuotaModels = 0;
+    const byProvider: MonthlyTokenBudget["byProvider"] = [];
+
+    for (const provider of this.list()) {
+      const hasKey = keyManager
+        ? keyManager.getDecryptedProviderKeys(provider.id).length > 0
+        : false;
+      const isKeylessOpen = !provider.requiresKey && provider.verification === "verified_open";
+      if (!hasKey && !isKeylessOpen) continue;
+
+      let providerMonthly = 0;
+      for (const m of provider.models ?? []) {
+        if (typeof m.monthlyTokenLimit === "number" && m.monthlyTokenLimit > 0) {
+          providerMonthly += m.monthlyTokenLimit;
+          publishedQuotaModels += 1;
+        }
+      }
+
+      totalMonthlyTokens += providerMonthly;
+      enabledProviderCount += 1;
+      enabledModelCount += Math.max(provider.models?.length ?? 0, 1);
+      byProvider.push({
+        providerId: provider.id,
+        name: provider.name,
+        group: provider.group,
+        monthlyTokens: providerMonthly,
+        modelCount: provider.models?.length ?? 0,
+        reason: hasKey ? "key_configured" : "keyless",
+      });
+    }
+
+    return {
+      totalMonthlyTokens,
+      enabledProviderCount,
+      enabledModelCount,
+      publishedQuotaModels,
+      byProvider,
+    };
+  }
+
+  totalCatalogModels(): number {
+    return this.list().reduce((sum, p) => sum + (p.models?.length ?? 0), 0);
   }
 
   async validateProvider(
