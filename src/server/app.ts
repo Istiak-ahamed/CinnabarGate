@@ -49,7 +49,8 @@ export function createApp(
 ): Hono {
   const app = new Hono();
   const startedAt = Date.now();
-  const webDistDir = options?.webDistDir ?? path.resolve(process.cwd(), "dist/web");
+  const webDistDir =
+    options?.webDistDir ?? config.webDistDir ?? path.resolve(process.cwd(), "dist/web");
   const registry = options?.registry ?? new ProviderRegistry();
   const keyManager = options?.keyManager ?? new KeyManager({ masterKey: config.masterKey });
   const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl);

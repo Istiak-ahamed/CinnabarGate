@@ -1,15 +1,17 @@
 {
   "name": "cinnabargate",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Local-First OpenAI & Anthropic LLM Gateway",
+  "author": "Istiak-ahamed <istiak@cinnabargate.dev>",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
     "dev:web": "vite",
-    "build": "npm run build:server && npm run build:web",
+    "build": "npm run build:server && npm run build:web && npm run bundle:server",
     "build:server": "tsc -p tsconfig.json",
     "build:web": "vite build",
+    "bundle:server": "node scripts/bundle-server.mjs",
     "build:sdk": "npm --prefix packages/sdk run build",
     "build:cli": "npm --prefix packages/cli run build",
     "gen:icons": "node scripts/gen-icons.mjs",
@@ -23,6 +25,7 @@
   "dependencies": {
     "@hono/node-server": "^1.19.6",
     "dotenv": "^17.2.3",
+    "electron-updater": "^6.8.11",
     "hono": "^4.10.6",
     "lucide-react": "^0.554.0",
     "react": "^19.2.0",

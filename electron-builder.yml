@@ -4,16 +4,23 @@ copyright: Copyright © 2026 CinnabarGate
 directories:
   output: release
   buildResources: assets
+publish:
+  provider: github
+  owner: Istiak-ahamed
+  repo: CinnabarGate
 files:
   - electron/**/*
-  - dist/server/**/*
-  - dist/web/**/*
   - assets/icon.ico
   - assets/icon.png
   - assets/tray.png
   - assets/cinnabargate.svg
   - package.json
   - "!**/*.map"
+extraResources:
+  - from: dist/server-bundle
+    to: server
+  - from: dist/web
+    to: web
 asar: true
 win:
   icon: assets/icon.ico

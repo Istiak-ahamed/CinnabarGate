@@ -1,6 +1,6 @@
 {
   "name": "@cinnabargate/sdk",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Official TypeScript / Node.js SDK for CinnabarGate Local-First LLM Gateway",
   "type": "module",
   "main": "./dist/cjs/index.cjs",

@@ -1,6 +1,6 @@
 {
   "name": "@cinnabargate/cli",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Command-line manager for CinnabarGate Local-First LLM Gateway",
   "type": "module",
   "bin": {

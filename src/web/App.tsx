@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Activity,
   Bot,
   KeyRound,
   LayoutDashboard,
@@ -9,9 +8,11 @@ import {
   ScrollText,
   Server,
   Settings,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 import type { HealthResponse, NavSection, ServiceStatus } from "../core/types";
+import { HomeView } from "./components/HomeView";
 import { ProvidersView } from "./components/ProvidersView";
 import { KeysView } from "./components/KeysView";
 import { RoutingView } from "./components/RoutingView";
@@ -19,24 +20,27 @@ import { LogsView } from "./components/LogsView";
 import { AgentsView } from "./components/AgentsView";
 import { PlaygroundView } from "./components/PlaygroundView";
 import { ToolsView } from "./components/ToolsView";
+import { SettingsView } from "./components/SettingsView";
+import { OnboardingModal } from "./components/OnboardingModal";
+
+const ONBOARDING_STORAGE_KEY = "cinnabargate_onboarding_v1_done";
 
 interface NavItem {
   id: NavSection;
   label: string;
-  phase: number;
   icon: typeof LayoutDashboard;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "overview", label: "Overview", phase: 1, icon: LayoutDashboard },
-  { id: "providers", label: "Providers", phase: 2, icon: Server },
-  { id: "keys", label: "API Keys", phase: 3, icon: KeyRound },
-  { id: "routing", label: "Routing", phase: 6, icon: Route },
-  { id: "logs", label: "Logs", phase: 7, icon: ScrollText },
-  { id: "agents", label: "Agents", phase: 8, icon: Bot },
-  { id: "playground", label: "Playground", phase: 9, icon: MessageSquare },
-  { id: "tools", label: "Local Tools", phase: 10, icon: Wrench },
-  { id: "settings", label: "Settings", phase: 1, icon: Settings },
+  { id: "overview", label: "Home", icon: LayoutDashboard },
+  { id: "providers", label: "Providers", icon: Server },
+  { id: "keys", label: "API Keys", icon: KeyRound },
+  { id: "routing", label: "Routing", icon: Route },
+  { id: "logs", label: "Logs", icon: ScrollText },
+  { id: "agents", label: "Agents", icon: Bot },
+  { id: "playground", label: "Playground", icon: MessageSquare },
+  { id: "tools", label: "Local Tools", icon: Wrench },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export function App() {
@@ -44,6 +48,13 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -78,10 +89,28 @@ export function App() {
     };
   }, []);
 
+  function closeOnboarding() {
+    setShowOnboarding(false);
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   const currentItem = NAV_ITEMS.find((item) => item.id === activeNav) ?? NAV_ITEMS[0];
+  const baseUrl = health ? `http://${health.host}:${health.port}` : "http://127.0.0.1:4100";
 
   return (
     <div className="flex min-h-screen bg-[#0B0B0D] text-[#F3F1EE]">
+      {showOnboarding && (
+        <OnboardingModal
+          baseUrl={baseUrl}
+          onClose={closeOnboarding}
+          onNavigate={setActiveNav}
+        />
+      )}
+
       {/* Sidebar */}
       <aside className="flex w-60 shrink-0 flex-col border-r border-[#2A2A32] bg-[#141418]">
         <div className="flex h-16 items-center gap-3 border-b border-[#2A2A32] px-5">
@@ -90,7 +119,7 @@ export function App() {
           </div>
           <div>
             <div className="text-sm font-semibold tracking-tight">CinnabarGate</div>
-            <div className="text-[11px] text-[#8C8A87]">Local-First LLM Gateway</div>
+            <div className="text-[11px] text-[#8C8A87]">v{health?.version ?? "1.0.0"} · Local-First</div>
           </div>
         </div>
 
@@ -103,122 +132,62 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveNav(item.id)}
-                className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-sm transition-colors ${
+                className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${
                   isActive
                     ? "bg-[rgba(227,66,52,0.12)] font-medium text-[#E34234]"
                     : "text-[#8C8A87] hover:bg-[#1E1E24] hover:text-[#F3F1EE]"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.phase > 1 && (
-                  <span className="rounded bg-[#1E1E24] px-1.5 py-0.5 text-[10px] text-[#8C8A87]">
-                    P{String(item.phase).padStart(2, "0")}
-                  </span>
-                )}
+                <Icon className="h-4 w-4" />
+                {item.label}
               </button>
             );
           })}
         </nav>
 
         <div className="border-t border-[#2A2A32] p-4 text-xs text-[#8C8A87]">
-          <div>Bind: {status?.bind ?? "127.0.0.1:4100"}</div>
-          <div className="mt-1">Phase {status?.phase ?? 1} · Local-First</div>
+          <div className="font-mono text-[11px] text-[#F3F1EE]">{status?.bind ?? "127.0.0.1:4100"}</div>
+          <div className="mt-1">
+            {status?.providerCount ?? 33} providers · {status?.modelCount ?? 16} catalog models
+          </div>
         </div>
       </aside>
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center justify-between border-b border-[#2A2A32] bg-[#141418]/70 px-6 backdrop-blur">
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-semibold tracking-tight">{currentItem.label}</h1>
-            {currentItem.phase > 1 && (
-              <span className="rounded border border-[#2A2A32] bg-[#1E1E24] px-2 py-0.5 text-[11px] text-[#8C8A87]">
-                Planned · Phase {String(currentItem.phase).padStart(2, "0")}
-              </span>
-            )}
-          </div>
+          <h1 className="text-base font-semibold tracking-tight">{currentItem.label}</h1>
 
-          <div className="flex items-center gap-2 rounded-full border border-[#2A2A32] bg-[#1E1E24] px-3 py-1 text-xs">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{
-                backgroundColor: error ? "#E34234" : health ? "#2E9E6B" : "#D99A2B",
-              }}
-            />
-            <span>{error ? "Offline" : health ? "Gateway Online" : "Connecting..."}</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(true)}
+              className="hidden items-center gap-1 rounded border border-[#2A2A32] bg-[#1E1E24] px-2.5 py-1 text-xs text-[#8C8A87] hover:border-[#E34234] hover:text-[#F3F1EE] sm:inline-flex"
+            >
+              <Sparkles className="h-3 w-3 text-[#E34234]" /> Tutorial
+            </button>
+            <div className="flex items-center gap-2 rounded-full border border-[#2A2A32] bg-[#1E1E24] px-3 py-1 text-xs">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{
+                  backgroundColor: error ? "#E34234" : health ? "#2E9E6B" : "#D99A2B",
+                }}
+              />
+              <span>{error ? "Offline" : health ? "Gateway Online" : "Starting..."}</span>
+            </div>
           </div>
         </header>
 
         <main className="flex-1 p-6">
           {activeNav === "overview" && (
-            <div className="mx-auto max-w-4xl space-y-6">
-              <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-6">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-lg font-semibold">CinnabarGate Gateway Shell</h2>
-                    <p className="mt-1 text-sm text-[#8C8A87]">
-                      Phase 01 core scaffold is active. Bound strictly to localhost for local-first
-                      security. No mock provider counts or placeholder quota numbers are displayed.
-                    </p>
-                  </div>
-                  <Activity className="h-5 w-5 shrink-0 text-[#E34234]" />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-4">
-                  <div className="text-xs uppercase tracking-wider text-[#8C8A87]">Status</div>
-                  <div className="mt-2 text-lg font-semibold">
-                    {error ? "Unreachable" : (health?.status?.toUpperCase() ?? "CHECKING")}
-                  </div>
-                  <div className="mt-1 text-xs text-[#8C8A87]">
-                    {error ?? (health ? `Version ${health.version}` : "Querying /health")}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-4">
-                  <div className="text-xs uppercase tracking-wider text-[#8C8A87]">Endpoint</div>
-                  <div className="mt-2 font-mono text-sm font-semibold">
-                    {health ? `http://${health.host}:${health.port}` : "http://127.0.0.1:4100"}
-                  </div>
-                  <div className="mt-1 text-xs text-[#8C8A87]">Localhost-first binding</div>
-                </div>
-
-                <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-4">
-                  <div className="text-xs uppercase tracking-wider text-[#8C8A87]">Uptime</div>
-                  <div className="mt-2 text-lg font-semibold">
-                    {health ? `${health.uptimeSeconds}s` : "—"}
-                  </div>
-                  <div className="mt-1 text-xs text-[#8C8A87]">Live from /health</div>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-[#2A2A32] bg-[#141418] p-5">
-                <h3 className="text-sm font-semibold">Module Rollout Status</h3>
-                <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                  {Object.entries(status?.features ?? {}).map(([name, enabled]) => (
-                    <div
-                      key={name}
-                      className="flex items-center justify-between rounded-md border border-[#2A2A32] bg-[#1E1E24] px-3 py-2 text-sm"
-                    >
-                      <span className="capitalize text-[#F3F1EE]">{name}</span>
-                      <span
-                        className={`text-xs font-medium ${
-                          enabled ? "text-[#2E9E6B]" : "text-[#8C8A87]"
-                        }`}
-                      >
-                        {enabled ? "Active" : "Pending"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <HomeView
+              health={health}
+              status={status}
+              error={error}
+              onNavigate={setActiveNav}
+              onReplayTutorial={() => setShowOnboarding(true)}
+            />
           )}
-
           {activeNav === "providers" && <ProvidersView />}
           {activeNav === "keys" && <KeysView />}
           {activeNav === "routing" && <RoutingView />}
@@ -226,22 +195,8 @@ export function App() {
           {activeNav === "agents" && <AgentsView />}
           {activeNav === "playground" && <PlaygroundView />}
           {activeNav === "tools" && <ToolsView />}
-
-          {activeNav !== "overview" &&
-            activeNav !== "providers" &&
-            activeNav !== "keys" &&
-            activeNav !== "routing" &&
-            activeNav !== "logs" &&
-            activeNav !== "agents" &&
-            activeNav !== "playground" &&
-            activeNav !== "tools" && (
-            <div className="mx-auto max-w-2xl rounded-lg border border-[#2A2A32] bg-[#141418] p-8 text-center">
-              <h2 className="text-base font-semibold">{currentItem.label}</h2>
-              <p className="mt-2 text-sm text-[#8C8A87]">
-                This module is scheduled for Phase {String(currentItem.phase).padStart(2, "0")}.
-                Settings and live configuration are preserved across phases.
-              </p>
-            </div>
+          {activeNav === "settings" && (
+            <SettingsView onReplayTutorial={() => setShowOnboarding(true)} />
           )}
         </main>
       </div>
