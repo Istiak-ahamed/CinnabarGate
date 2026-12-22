@@ -83,7 +83,7 @@ export function createApp(
     const body: ServiceStatus = {
       app: APP_NAME,
       version: APP_VERSION,
-      phase: 8,
+      phase: 9,
       mode: "local-first",
       bind: `${config.host}:${config.port}`,
       features: {
@@ -92,7 +92,7 @@ export function createApp(
         routing: true,
         logging: true,
         agents: true,
-        playground: false,
+        playground: true,
         localExtras: false,
       },
     };
