@@ -1,0 +1,105 @@
+import fs from "node:fs";
+import path from "node:path";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
+import type { HealthResponse, ServiceStatus } from "../core/types.js";
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+export function createApp(config: AppConfig, options?: { webDistDir?: string }): Hono {
+  const app = new Hono();
+  const startedAt = Date.now();
+  const webDistDir = options?.webDistDir ?? path.resolve(process.cwd(), "dist/web");
+
+  app.use(
+    "/api/*",
+    cors({
+      origin: config.corsOrigin,
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization", "X-Api-Key"],
+    }),
+  );
+
+  app.get("/health", (c) => {
+    const body: HealthResponse = {
+      status: "ok",
+      app: APP_NAME,
+      version: APP_VERSION,
+      uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+      timestamp: new Date().toISOString(),
+      host: config.host,
+      port: config.port,
+    };
+    return c.json(body);
+  });
+
+  app.get("/api/status", (c) => {
+    const body: ServiceStatus = {
+      app: APP_NAME,
+      version: APP_VERSION,
+      phase: 1,
+      mode: "local-first",
+      bind: `${config.host}:${config.port}`,
+      features: {
+        providers: false,
+        proxy: false,
+        routing: false,
+        logging: false,
+        agents: false,
+        playground: false,
+        localExtras: false,
+      },
+    };
+    return c.json(body);
+  });
+
+  // Serve built dashboard static assets when dist/web exists
+  app.get("*", (c) => {
+    if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/v1/")) {
+      return c.json({ error: { message: `Not found: ${c.req.path}`, type: "not_found" } }, 404);
+    }
+
+    if (!fs.existsSync(webDistDir)) {
+      return c.json({
+        app: APP_NAME,
+        version: APP_VERSION,
+        message: "Gateway running. Run `npm run build:web` to serve the dashboard.",
+      });
+    }
+
+    const reqPath = c.req.path === "/" ? "index.html" : c.req.path.replace(/^\/+/, "");
+    const resolved = path.resolve(webDistDir, reqPath);
+    const isInside = resolved.startsWith(path.resolve(webDistDir));
+
+    if (isInside && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      const ext = path.extname(resolved).toLowerCase();
+      const content = fs.readFileSync(resolved);
+      return c.body(content, 200, {
+        "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
+      });
+    }
+
+    const indexPath = path.resolve(webDistDir, "index.html");
+    if (fs.existsSync(indexPath)) {
+      return c.html(fs.readFileSync(indexPath, "utf-8"));
+    }
+
+    return c.text("Not Found", 404);
+  });
+
+  return app;
+}

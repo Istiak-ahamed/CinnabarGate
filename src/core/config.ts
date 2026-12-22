@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+export const APP_NAME = "CinnabarGate";
+export const APP_VERSION = "0.1.0";
+export const DEFAULT_HOST = "127.0.0.1";
+export const DEFAULT_PORT = 4100;
+
+export const LogLevelSchema = z.enum(["debug", "info", "warn", "error"]);
+
+export const ConfigSchema = z.object({
+  host: z.string().min(1).default(DEFAULT_HOST),
+  port: z.coerce.number().int().min(1).max(65535).default(DEFAULT_PORT),
+  logLevel: LogLevelSchema.default("info"),
+  dataDir: z.string().min(1).default("./data"),
+  databasePath: z.string().min(1).default("./data/cinnabargate.db"),
+  corsOrigin: z.string().min(1).default(`http://${DEFAULT_HOST}:${DEFAULT_PORT}`),
+  masterKey: z.string().optional().default(""),
+});
+
+export type AppConfig = z.infer<typeof ConfigSchema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  return ConfigSchema.parse({
+    host: env.HOST ?? DEFAULT_HOST,
+    port: env.PORT ?? DEFAULT_PORT,
+    logLevel: env.LOG_LEVEL ?? "info",
+    dataDir: env.DATA_DIR ?? "./data",
+    databasePath: env.DATABASE_PATH ?? "./data/cinnabargate.db",
+    corsOrigin: env.CORS_ORIGIN ?? `http://${env.HOST ?? DEFAULT_HOST}:${env.PORT ?? DEFAULT_PORT}`,
+    masterKey: env.CINNABAR_MASTER_KEY ?? "",
+  });
+}
