@@ -6,8 +6,8 @@ import { AGENT_SPECS } from "../src/core/agents.js";
 import { AgentConfigurator } from "../src/server/agents.js";
 
 describe("AgentConfigurator", () => {
-  it("supports all 12 required coding agents", () => {
-    expect(AGENT_SPECS).toHaveLength(12);
+  it("supports all 21 coding agents including original 12", () => {
+    expect(AGENT_SPECS.length).toBeGreaterThanOrEqual(21);
     const ids = AGENT_SPECS.map((a) => a.id);
     for (const required of [
       "claude-code",

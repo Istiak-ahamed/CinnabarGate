@@ -1,6 +1,7 @@
+import fs from "node:fs";
 import { z } from "zod";
 
-export const ProviderGroupSchema = z.enum(["keyless", "free", "paid", "custom"]);
+export const ProviderGroupSchema = z.enum(["keyless", "free", "paid", "custom", "search"]);
 export type ProviderGroup = z.infer<typeof ProviderGroupSchema>;
 
 export const ProviderProtocolSchema = z.enum(["openai", "anthropic"]);
@@ -49,10 +50,87 @@ export const ProviderPresetSchema = z.object({
   docsUrl: z.string().url().optional(),
   notes: z.string().optional(),
   authHint: z.string().optional(),
+  quotaLabel: z.string().optional(),
+  capabilities: z
+    .object({
+      vision: z.boolean().default(false),
+      tools: z.boolean().default(false),
+    })
+    .optional(),
   models: z.array(ModelQuotaSpecSchema).default([]),
   isCustom: z.boolean().default(false),
 });
 export type ProviderPreset = z.infer<typeof ProviderPresetSchema>;
+
+export const UserProviderEntrySchema = z.object({
+  id: z.string().min(1).regex(/^[a-z0-9][a-z0-9-_]*$/),
+  name: z.string().min(1),
+  group: ProviderGroupSchema.default("custom"),
+  protocol: ProviderProtocolSchema.default("openai"),
+  baseUrl: z.string().url(),
+  modelsUrl: z.string().url().optional(),
+  modelsPath: z.string().min(1).default("/models"),
+  chatPath: z.string().min(1).default("/chat/completions"),
+  authType: z.enum(["bearer", "x-api-key", "none"]).default("bearer"),
+  quotaLabel: z.string().optional(),
+  monthlyTokenLimit: z.number().int().nonnegative().nullable().optional(),
+  rpm: z.number().int().positive().nullable().optional(),
+  rpd: z.number().int().positive().nullable().optional(),
+  models: z.array(z.union([z.string(), ModelQuotaSpecSchema])).default([]),
+});
+export type UserProviderEntry = z.infer<typeof UserProviderEntrySchema>;
+
+export function loadUserProvidersFromFile(filePath: string): {
+  providers: ProviderPreset[];
+  error: string | null;
+} {
+  if (!fs.existsSync(filePath)) return { providers: [], error: null };
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as unknown;
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === "object" && Array.isArray((raw as { providers?: unknown }).providers)
+        ? (raw as { providers: unknown[] }).providers
+        : [];
+    const parsed: ProviderPreset[] = [];
+    for (const item of list) {
+      const entry = UserProviderEntrySchema.parse(item);
+      parsed.push({
+        id: entry.id,
+        name: entry.name,
+        group: entry.group,
+        protocol: entry.protocol,
+        baseUrl: entry.baseUrl.replace(/\/+$/, ""),
+        modelsPath: entry.modelsPath,
+        chatPath: entry.chatPath,
+        requiresKey: entry.authType !== "none",
+        verification: "unverified",
+        quotaLabel: entry.quotaLabel,
+        notes: "Loaded from providers.user.json",
+        models: entry.models.map((m) =>
+          typeof m === "string"
+            ? {
+                id: m,
+                contextWindow: null,
+                monthlyTokenLimit: entry.monthlyTokenLimit ?? null,
+                rpm: entry.rpm ?? null,
+                rpd: entry.rpd ?? null,
+                modality: entry.group === "search" ? "search" : "chat",
+                quotaSource: entry.quotaLabel ?? "providers.user.json",
+              }
+            : m,
+        ),
+        isCustom: true,
+      });
+    }
+    return { providers: parsed, error: null };
+  } catch (err) {
+    return {
+      providers: [],
+      error: err instanceof Error ? err.message : "Invalid providers.user.json",
+    };
+  }
+}
 
 export const CustomProviderInputSchema = z.object({
   id: z
@@ -653,10 +731,126 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [],
     isCustom: false,
   },
+  // ---- Group 4: Search Providers (unified /v1/search) ----
+  {
+    id: "tavily",
+    name: "Tavily Search",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.tavily.com",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    docsUrl: "https://docs.tavily.com",
+    authHint: "api_key",
+    quotaLabel: "1,000 searches/month",
+    notes: "AI-optimized web search API cross-checked from FreeLLMAPI.",
+    models: [
+      {
+        id: "tavily-search",
+        contextWindow: null,
+        monthlyTokenLimit: null,
+        rpm: null,
+        rpd: null,
+        modality: "search",
+        quotaSource: "Tavily free tier (1,000 searches/month)",
+      },
+    ],
+    isCustom: false,
+  },
+  {
+    id: "firecrawl",
+    name: "Firecrawl",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.firecrawl.dev/v2",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    docsUrl: "https://docs.firecrawl.dev",
+    authHint: "bearer",
+    quotaLabel: "free starter credits",
+    notes: "Search & web scrape provider cross-checked from FreeLLMAPI.",
+    models: [
+      {
+        id: "firecrawl-search",
+        contextWindow: null,
+        monthlyTokenLimit: null,
+        rpm: null,
+        rpd: null,
+        modality: "search",
+        quotaSource: "Firecrawl free credits",
+      },
+    ],
+    isCustom: false,
+  },
+  {
+    id: "linkup",
+    name: "Linkup Search",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.linkup.so/v1",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    authHint: "bearer",
+    quotaLabel: "free starter credits",
+    notes: "Cross-checked from FreeLLMAPI.",
+    models: [],
+    isCustom: false,
+  },
+  {
+    id: "parallel",
+    name: "Parallel Search",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.parallel.ai/v1",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    authHint: "bearer",
+    notes: "Cross-checked from FreeLLMAPI.",
+    models: [],
+    isCustom: false,
+  },
+  {
+    id: "serpsearch",
+    name: "SerpSearch",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.serpsearch.com/api/v1",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    authHint: "bearer",
+    notes: "Cross-checked from FreeLLMAPI.",
+    models: [],
+    isCustom: false,
+  },
+  {
+    id: "keenable",
+    name: "Keenable Search",
+    group: "search",
+    protocol: "openai",
+    baseUrl: "https://api.keenable.ai/v1",
+    modelsPath: "/search",
+    chatPath: "/search",
+    requiresKey: true,
+    verification: "unverified",
+    authHint: "bearer",
+    notes: "Cross-checked from FreeLLMAPI.",
+    models: [],
+    isCustom: false,
+  },
   {
     id: "brave-search",
     name: "Brave Search API",
-    group: "free",
+    group: "search",
     protocol: "openai",
     baseUrl: "https://api.search.brave.com/res/v1",
     modelsPath: "/web/search",
@@ -665,6 +859,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     verification: "unverified",
     docsUrl: "https://brave.com/search/api/",
     authHint: "X-Subscription-Token",
+    quotaLabel: "2,000 queries/month",
     notes: "Search-only provider for `:online` grounding; 2,000 queries/month free tier.",
     models: [
       {
@@ -682,7 +877,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: "exa-search",
     name: "Exa Search API",
-    group: "free",
+    group: "search",
     protocol: "openai",
     baseUrl: "https://api.exa.ai",
     modelsPath: "/search",
@@ -691,6 +886,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     verification: "unverified",
     docsUrl: "https://docs.exa.ai",
     authHint: "x-api-key",
+    quotaLabel: "free starter credits",
     notes: "Search-only provider cross-checked from FreeLLMAPI.",
     models: [
       {

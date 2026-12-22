@@ -19,6 +19,18 @@ export function RoutingView() {
   const [newProvider, setNewProvider] = useState("openrouter");
   const [newModel, setNewModel] = useState("");
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [showMore, setShowMore] = useState(false);
+  const [newChainSlug, setNewChainSlug] = useState("");
+  const [startEmpty, setStartEmpty] = useState(false);
+  const [circuits, setCircuits] = useState<Array<{ id: string; state: string; failureCount: number; cooldownUntil: number | null; lastError?: string }>>([]);
+
+  const loadCircuits = useCallback(async () => {
+    const res = await fetch("/api/resilience");
+    if (res.ok) {
+      const data = (await res.json()) as { circuits: typeof circuits };
+      setCircuits(data.circuits ?? []);
+    }
+  }, []);
 
   const loadConfig = useCallback(async () => {
     const res = await fetch("/api/routing");
@@ -27,7 +39,33 @@ export function RoutingView() {
 
   useEffect(() => {
     void loadConfig();
-  }, [loadConfig]);
+    void loadCircuits();
+  }, [loadConfig, loadCircuits]);
+
+  async function clearCircuit(id: string) {
+    await fetch(`/api/resilience/reset/${encodeURIComponent(id)}`, { method: "POST" });
+    await loadCircuits();
+  }
+
+  async function addNamedChain() {
+    if (!config || !newChainSlug.trim()) return;
+    const steps = startEmpty ? [] : config.fallbackChain.slice(0, 2);
+    const res = await fetch(`/api/routing/chains/${encodeURIComponent(newChainSlug.trim())}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ steps }),
+    });
+    if (res.ok) {
+      setConfig((await res.json()) as RoutingConfig);
+      setNewChainSlug("");
+      setSavedMsg("Named chain saved.");
+    }
+  }
+
+  async function deleteNamedChain(slug: string) {
+    const res = await fetch(`/api/routing/chains/${encodeURIComponent(slug)}`, { method: "DELETE" });
+    if (res.ok) await loadConfig();
+  }
 
   async function saveConfig(next: RoutingConfig) {
     setSavedMsg(null);
@@ -221,6 +259,200 @@ export function RoutingView() {
             <Plus className="h-3.5 w-3.5" /> Add Step
           </button>
         </div>
+      </section>
+
+      {/* Named Fallback Chains */}
+      <section className="rounded-lg border border-[#2A2A32] bg-[#141418] p-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Named Fallback Chains (`auto:&lt;name&gt;`)</h2>
+          <button
+            type="button"
+            onClick={() => setShowMore((v) => !v)}
+            className="text-[#8C8A87] hover:text-[#dc4c2e]"
+          >
+            {showMore ? "Hide more options" : "More options"}
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {Object.entries(config.namedChains ?? {}).map(([slug, steps]) => (
+            <span
+              key={slug}
+              className="inline-flex items-center gap-1.5 rounded border border-[#2A2A32] bg-[#1E1E24] px-2.5 py-1 font-mono"
+            >
+              <span className="text-[#dc4c2e]">auto:{slug}</span>
+              <span className="text-[#8C8A87]">({steps.length})</span>
+              <button
+                type="button"
+                onClick={() => void deleteNamedChain(slug)}
+                className="text-[#8C8A87] hover:text-[#e8532e]"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            placeholder="slug (e.g. vision)"
+            maxLength={20}
+            value={newChainSlug}
+            onChange={(e) => setNewChainSlug(e.target.value)}
+            className="w-40 rounded border border-[#2A2A32] bg-[#0B0B0D] px-2.5 py-1.5 font-mono text-[#F3F1EE]"
+          />
+          <label className="flex items-center gap-1.5 text-[#8C8A87]">
+            <input type="checkbox" checked={startEmpty} onChange={(e) => setStartEmpty(e.target.checked)} className="accent-[#dc4c2e]" />
+            Start empty
+          </label>
+          <button
+            type="button"
+            onClick={() => void addNamedChain()}
+            className="rounded bg-[#dc4c2e] px-3 py-1.5 font-medium text-[#F3F1EE] hover:bg-[#e8532e]"
+          >
+            Create chain
+          </button>
+        </div>
+
+        {showMore && config.moreOptions && (
+          <div className="mt-4 grid gap-3 border-t border-[#2A2A32] pt-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block">
+              <span className="text-[#8C8A87]">Key selection</span>
+              <select
+                value={config.moreOptions.keySelection}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: {
+                      ...config.moreOptions,
+                      keySelection: e.target.value as "auto" | "round_robin" | "fill_first",
+                    },
+                  })
+                }
+                className="mt-1 w-full rounded border border-[#2A2A32] bg-[#0B0B0D] px-2.5 py-1.5 text-[#F3F1EE]"
+              >
+                <option value="auto">Auto</option>
+                <option value="round_robin">Round-robin</option>
+                <option value="fill_first">Fill-first</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[#8C8A87]">Min reliability floor (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={config.moreOptions.minReliabilityFloor}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: {
+                      ...config.moreOptions,
+                      minReliabilityFloor: Number(e.target.value),
+                    },
+                  })
+                }
+                className="mt-1 w-full rounded border border-[#2A2A32] bg-[#0B0B0D] px-2.5 py-1.5 text-[#F3F1EE]"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[#8C8A87]">Max cooldown (sec)</span>
+              <input
+                type="number"
+                min={10}
+                max={86400}
+                value={config.moreOptions.maxCooldownSeconds}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: {
+                      ...config.moreOptions,
+                      maxCooldownSeconds: Number(e.target.value),
+                    },
+                  })
+                }
+                className="mt-1 w-full rounded border border-[#2A2A32] bg-[#0B0B0D] px-2.5 py-1.5 text-[#F3F1EE]"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-[#F3F1EE]">
+              <input
+                type="checkbox"
+                checked={config.moreOptions.exploreUnmeasured}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: { ...config.moreOptions, exploreUnmeasured: e.target.checked },
+                  })
+                }
+                className="accent-[#dc4c2e]"
+              />
+              Explore unmeasured models
+            </label>
+            <label className="flex items-center gap-2 text-[#F3F1EE]">
+              <input
+                type="checkbox"
+                checked={config.moreOptions.peakHoursAdjustment}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: { ...config.moreOptions, peakHoursAdjustment: e.target.checked },
+                  })
+                }
+                className="accent-[#dc4c2e]"
+              />
+              Peak-hours adjustment
+            </label>
+            <label className="flex items-center gap-2 text-[#F3F1EE]">
+              <input
+                type="checkbox"
+                checked={config.moreOptions.attributeRateLimitToProvider}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    moreOptions: {
+                      ...config.moreOptions,
+                      attributeRateLimitToProvider: e.target.checked,
+                    },
+                  })
+                }
+                className="accent-[#dc4c2e]"
+              />
+              Attribute 429s to provider
+            </label>
+          </div>
+        )}
+      </section>
+
+      {/* Router Pressure & Cooldown Inspector */}
+      <section className="rounded-lg border border-[#2A2A32] bg-[#141418] p-5 text-xs">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">Router Pressure &amp; Cooldowns</h2>
+          {circuits.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void Promise.all(circuits.map((c) => clearCircuit(c.id)))}
+              className="text-[#e8532e] hover:underline"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        {circuits.length === 0 ? (
+          <div className="mt-2 text-[#2E9E6B]">Zero active cooldowns or circuit penalties.</div>
+        ) : (
+          <div className="mt-2 space-y-1.5">
+            {circuits.map((c) => (
+              <div key={c.id} className="flex items-center justify-between rounded border border-[#2A2A32] bg-[#0B0B0D] px-3 py-1.5">
+                <span className="font-mono text-[#F3F1EE]">
+                  {c.id} — {c.state} ({c.failureCount} fails)
+                </span>
+                <button type="button" onClick={() => void clearCircuit(c.id)} className="text-[#dc4c2e] hover:underline">
+                  Reset
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Live simulator */}

@@ -1,10 +1,12 @@
 import {
+  ChainSlugSchema,
   RoutingConfigSchema,
   type FallbackStep,
   type RoutingCandidateScore,
   type RoutingConfig,
   type RoutingDecision,
 } from "../core/routing.js";
+import { estimateTokensOffline } from "../core/tokenizer.js";
 import type { ProviderRegistry } from "./providers.js";
 import type { LiveScorer } from "./resilience.js";
 
@@ -60,6 +62,10 @@ export class RoutingEngine {
       ...this.config,
       weights: { ...this.config.weights },
       fallbackChain: this.config.fallbackChain.map((s) => ({ ...s })),
+      namedChains: Object.fromEntries(
+        Object.entries(this.config.namedChains).map(([k, v]) => [k, v.map((s) => ({ ...s }))]),
+      ),
+      moreOptions: { ...this.config.moreOptions },
     };
   }
 
@@ -69,13 +75,55 @@ export class RoutingEngine {
       ...patch,
       weights: patch.weights ? { ...this.config.weights, ...patch.weights } : this.config.weights,
       fallbackChain: patch.fallbackChain ?? this.config.fallbackChain,
+      namedChains: patch.namedChains ?? this.config.namedChains,
+      moreOptions: patch.moreOptions
+        ? { ...this.config.moreOptions, ...patch.moreOptions }
+        : this.config.moreOptions,
     });
     return this.getConfig();
   }
 
-  rankCandidates(promptHint = ""): RoutingDecision {
+  upsertNamedChain(slug: string, steps: FallbackStep[]): RoutingConfig {
+    const valid = ChainSlugSchema.parse(slug);
+    this.config.namedChains[valid] = steps;
+    return this.getConfig();
+  }
+
+  deleteNamedChain(slug: string): boolean {
+    if (!(slug in this.config.namedChains)) return false;
+    delete this.config.namedChains[slug];
+    return true;
+  }
+
+  /**
+   * Pre-flight token guard: estimates input tokens offline and checks against
+   * model context window to prevent burning failing 413/429 upstream calls.
+   */
+  preflightCheck(prompt: string, contextWindow?: number | null): {
+    ok: boolean;
+    estimatedTokens: number;
+    reason?: string;
+  } {
+    const estimatedTokens = estimateTokensOffline(prompt).estimatedTokens;
+    if (contextWindow && contextWindow > 0 && estimatedTokens > Math.floor(contextWindow * 0.92)) {
+      return {
+        ok: false,
+        estimatedTokens,
+        reason: `Pre-flight guard: ~${estimatedTokens} input tokens exceeds 92% of ${contextWindow} context window`,
+      };
+    }
+    return { ok: true, estimatedTokens };
+  }
+
+  rankCandidates(promptHint = "", chainName?: string): RoutingDecision {
     const complexity = estimatePromptComplexity(promptHint);
-    const activeSteps: FallbackStep[] = this.config.fallbackChain.filter((s) => s.enabled);
+    const estimatedInputTokens = estimateTokensOffline(promptHint).estimatedTokens;
+    const baseSteps =
+      chainName && this.config.namedChains[chainName]
+        ? this.config.namedChains[chainName]
+        : this.config.fallbackChain;
+    const activeSteps: FallbackStep[] = baseSteps.filter((s) => s.enabled);
+    const floor = this.config.moreOptions.minReliabilityFloor / 100;
 
     const ranked: RoutingCandidateScore[] = activeSteps.map((step, idx) => {
       const provider = this.registry.get(step.providerId);
@@ -85,6 +133,20 @@ export class RoutingEngine {
         metrics.requests > 0 ? Math.max(0, 1 - metrics.avgLatencyMs / 8000) : 0.6;
       const cost = tierCostScore(provider?.group);
       const smart = tierSmartScore(provider?.group);
+
+      // Find model context window from preset metadata if not overridden
+      const presetModel = provider?.models?.find((m) => m.id === step.model);
+      const contextWindow = step.contextWindow ?? presetModel?.contextWindow ?? null;
+      const preflight = this.preflightCheck(promptHint, contextWindow);
+
+      let skippedReason: string | undefined;
+      if (!preflight.ok) {
+        skippedReason = preflight.reason;
+      } else if (floor > 0 && metrics.requests > 0 && metrics.successRate < floor) {
+        skippedReason = `Below reliability floor (${Math.round(metrics.successRate * 100)}% < ${this.config.moreOptions.minReliabilityFloor}%)`;
+      } else if (!this.config.moreOptions.exploreUnmeasured && metrics.requests === 0) {
+        skippedReason = "Unmeasured model skipped";
+      }
 
       let score = 0;
       let reason = "";
@@ -143,18 +205,21 @@ export class RoutingEngine {
           break;
       }
 
-      return { providerId: step.providerId, model: step.model, score, reason };
+      return { providerId: step.providerId, model: step.model, score, reason, skippedReason };
     });
 
+    const eligible = ranked.filter((r) => !r.skippedReason);
     if (this.config.strategy !== "manual") {
       ranked.sort((a, b) => b.score - a.score);
+      eligible.sort((a, b) => b.score - a.score);
     }
 
     return {
       strategy: this.config.strategy,
       complexity,
-      selected: ranked[0] ?? null,
+      selected: eligible[0] ?? ranked[0] ?? null,
       ranked,
+      estimatedInputTokens,
     };
   }
 }

@@ -22,8 +22,26 @@ export const FallbackStepSchema = z.object({
   providerId: z.string().min(1),
   model: z.string().min(1),
   enabled: z.boolean().default(true),
+  contextWindow: z.number().int().positive().nullable().optional(),
 });
 export type FallbackStep = z.infer<typeof FallbackStepSchema>;
+
+export const ChainSlugSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(20)
+  .regex(/^[a-zA-Z0-9_-]+$/, "Slug must use letters, digits, hyphens, or underscores (max 20 chars)");
+
+export const MoreRoutingOptionsSchema = z.object({
+  keySelection: z.enum(["auto", "round_robin", "fill_first"]).default("auto"),
+  maxCooldownSeconds: z.number().int().min(10).max(86_400).default(3600),
+  exploreUnmeasured: z.boolean().default(true),
+  peakHoursAdjustment: z.boolean().default(false),
+  minReliabilityFloor: z.number().min(0).max(100).default(0),
+  attributeRateLimitToProvider: z.boolean().default(true),
+});
+export type MoreRoutingOptions = z.infer<typeof MoreRoutingOptionsSchema>;
 
 export const RoutingConfigSchema = z.object({
   strategy: RoutingStrategySchema.default("balanced"),
@@ -34,6 +52,25 @@ export const RoutingConfigSchema = z.object({
     { providerId: "groq", model: "llama-3.3-70b-versatile", enabled: true },
     { providerId: "openai", model: "gpt-4o-mini", enabled: true },
   ]),
+  namedChains: z.record(z.string(), z.array(FallbackStepSchema)).default({
+    default: [
+      { providerId: "pollinations", model: "openai-fast", enabled: true },
+      { providerId: "groq", model: "llama-3.3-70b-versatile", enabled: true },
+    ],
+    coding: [
+      { providerId: "groq", model: "llama-3.3-70b-versatile", enabled: true },
+      { providerId: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", enabled: true },
+    ],
+    fast: [{ providerId: "pollinations", model: "openai-fast", enabled: true }],
+  }),
+  moreOptions: MoreRoutingOptionsSchema.default({
+    keySelection: "auto",
+    maxCooldownSeconds: 3600,
+    exploreUnmeasured: true,
+    peakHoursAdjustment: false,
+    minReliabilityFloor: 0,
+    attributeRateLimitToProvider: true,
+  }),
   stickySessionTtlSeconds: z.number().int().min(0).max(3600).default(0),
 });
 export type RoutingConfig = z.infer<typeof RoutingConfigSchema>;
@@ -43,6 +80,7 @@ export interface RoutingCandidateScore {
   model: string;
   score: number;
   reason: string;
+  skippedReason?: string;
 }
 
 export interface RoutingDecision {
@@ -50,4 +88,5 @@ export interface RoutingDecision {
   complexity: "simple" | "moderate" | "complex";
   selected: RoutingCandidateScore | null;
   ranked: RoutingCandidateScore[];
+  estimatedInputTokens?: number;
 }

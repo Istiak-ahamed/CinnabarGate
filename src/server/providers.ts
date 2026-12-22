@@ -1,5 +1,6 @@
 import {
   CustomProviderInputSchema,
+  loadUserProvidersFromFile,
   PROVIDER_PRESETS,
   type CustomProviderInput,
   type MonthlyTokenBudget,
@@ -49,13 +50,28 @@ function extractModelIds(payload: unknown): string[] {
 export class ProviderRegistry {
   private readonly presets: ProviderPreset[];
   private readonly customProviders = new Map<string, ProviderPreset>();
+  private readonly userProviders = new Map<string, ProviderPreset>();
+  public lastUserProvidersError: string | null = null;
 
-  constructor(presets: ProviderPreset[] = PROVIDER_PRESETS) {
+  constructor(presets: ProviderPreset[] = PROVIDER_PRESETS, userProvidersPath?: string) {
     this.presets = [...presets];
+    if (userProvidersPath) {
+      this.reloadUserProviders(userProvidersPath);
+    }
+  }
+
+  reloadUserProviders(filePath: string): { loaded: number; error: string | null } {
+    const result = loadUserProvidersFromFile(filePath);
+    this.userProviders.clear();
+    this.lastUserProvidersError = result.error;
+    for (const p of result.providers) {
+      this.userProviders.set(p.id, p);
+    }
+    return { loaded: this.userProviders.size, error: result.error };
   }
 
   list(): ProviderPreset[] {
-    return [...this.presets, ...this.customProviders.values()];
+    return [...this.presets, ...this.userProviders.values(), ...this.customProviders.values()];
   }
 
   listGrouped(): Record<ProviderGroup, ProviderPreset[]> {
@@ -63,6 +79,7 @@ export class ProviderRegistry {
       keyless: [],
       free: [],
       paid: [],
+      search: [],
       custom: [],
     };
     for (const provider of this.list()) {
@@ -74,7 +91,7 @@ export class ProviderRegistry {
   get(id: string): ProviderPreset | undefined {
     const preset = this.presets.find((p) => p.id === id);
     if (preset) return preset;
-    return this.customProviders.get(id);
+    return this.customProviders.get(id) ?? this.userProviders.get(id);
   }
 
   addCustom(raw: CustomProviderInput): ProviderPreset {
