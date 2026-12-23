@@ -13,3 +13,14 @@ research-repos/
 .DS_Store
 Thumbs.db
 *.bak
+
+# AI / agent / internal planning docs (keep local only)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+docs/
+*.txt
+.claude/
+.agents/
+.gemini/
+.opencode/
