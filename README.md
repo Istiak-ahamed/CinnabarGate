@@ -1,50 +1,197 @@
+<div align="center">
+
+<img src="./assets/cinnabargate.svg" width="88" height="88" alt="CinnabarGate Logo" />
+
 # CinnabarGate
 
-**Local-First OpenAI & Anthropic LLM Gateway** built with Node.js, TypeScript, Hono, React 19, Vite, Tailwind CSS v4, and built-in `node:sqlite`.
+**Local-First, Open-Source OpenAI & Anthropic LLM Gateway, Smart Router, Encrypted Key Vault & Desktop Control Deck**
 
-- Default bind: `http://127.0.0.1:4100` (localhost-first security)
-- Design identity: **Obsidian + Cinnabar** (`#0B0B0D` background, `#141418` surface, `#E34234` cinnabar accent)
-- Zero mock quota numbers, zero fake API keys, zero hardcoded dummy LLM responses
+One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search providers**, **117 catalog models**, automatic failover, multi-key rotation, AES-256-GCM secret encryption, SQLite analytics, a TypeScript SDK, CLI, and 1-click auto-configuration for **21 coding agents**.
+
+[![Latest Release](https://img.shields.io/github/v/release/Istiak-ahamed/CinnabarGate?color=dc4c2e&label=release&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2E9E6B?style=flat-square)](./LICENSE)
+[![Platform: Windows | Node.js](https://img.shields.io/badge/platform-Windows%20%7C%20Node.js-141418?style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases)
+[![Providers](https://img.shields.io/badge/providers-104-dc4c2e?style=flat-square)](#supported-providers--unified-search)
+[![Coding Agents](https://img.shields.io/badge/coding%20agents-21-1E1E24?style=flat-square)](#one-click-coding-agent-auto-configurator)
+[![GitHub Stars](https://img.shields.io/github/stars/Istiak-ahamed/CinnabarGate?style=flat-square&color=dc4c2e)](https://github.com/Istiak-ahamed/CinnabarGate/stargazers)
+
+**[Download Windows App (v1.1.1)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)** · **[Quickstart](#quickstart)** · **[CLI & SDK](#cli--typescript-sdk)** · **[Comparison](#why-cinnabargate)** · **[Report Bug](https://github.com/Istiak-ahamed/CinnabarGate/issues)**
+
+</div>
+
+---
+
+## Why CinnabarGate?
+
+Most developers juggle half a dozen LLM API keys, free-tier rate limits (`429`), local runtimes (`Ollama` / `LM Studio`), and separate configs for every AI coding agent. **CinnabarGate** replaces that sprawl with a single, privacy-first, open-source desktop app and local proxy server that keeps your keys and request logs strictly on your machine.
+
+| Feature | CinnabarGate | OpenRouter | LiteLLM | Portkey GW |
+| :--- | :---: | :---: | :---: | :---: |
+| **100% Local-First / Self-Hosted** | Yes (`127.0.0.1`) | No (Cloud) | Yes | Yes |
+| **Native Desktop App + System Tray** | **Yes (Windows)** | No | No | No |
+| **Encrypted Multi-Key Vault (AES-256-GCM)** | **Yes** | Cloud-held | Env / DB | Partial |
+| **Scoped Virtual Client Keys (`cg-...`)** | **Yes** | Yes | Yes | Yes |
+| **OpenAI + Anthropic + Responses + Search** | **Yes** | OpenAI | Yes | Yes |
+| **7 Routing Strategies + Named Chains** | **Yes** | Modifiers | Yes | Yes |
+| **Built-in SQLite Analytics (zero Docker)** | **Yes (`node:sqlite`)** | Cloud | Postgres | Cloud |
+| **21 Coding Agent Auto-Configurators (`.bak`)** | **Yes** | Manual | Manual | Manual |
+| **TypeScript SDK + CLI Included** | **Yes** | SDK | Python SDK | SDK |
+
+---
+
+## Key Features
+
+### Unified Universal Proxy (`/v1/*`)
+- **`POST /v1/chat/completions`** — OpenAI Chat Completions with real SSE streaming and upstream disconnect abort
+- **`POST /v1/responses`** — OpenAI Responses API translated transparently
+- **`POST /v1/messages`** — Anthropic Messages API (native for Anthropic, translated for OpenAI-compatible providers)
+- **`POST /v1/embeddings`** — Unified embeddings endpoint
+- **`POST /v1/search`** — Unified web search proxy across **8 search providers** (Tavily, Exa, Firecrawl, Brave Search, Linkup, Parallel, SerpSearch, Keenable)
+- **`GET /v1/models`** — OpenAI-compatible model listing with published quota metadata and monthly token budget
+
+### Supported Providers & Unified Search
+- **104 real provider presets** across 5 groups: **Keyless / Local**, **Free-Tier**, **Paid**, **Search**, and **Custom**
+- **117 catalog models** with context window, RPM/RPD, and published monthly quota metadata (`null` when dynamic/unpublished — **zero fake quota numbers**)
+- **Zero-setup keyless start**: Works out of the box with `Pollinations AI` before adding a single API key
+- **Extensible `providers.user.json`**: Add custom predefined providers without modifying source code (editable right from **Tools → Developer**)
+- **Live `/models` Validation**: One-click HTTP health & model discovery checks per provider
+
+### Encrypted Key Vault, Multi-Key Pools & Outbound Proxy
+- **AES-256-GCM Encrypted Vault** with masked previews only in UI & API responses
+- **3-Tab Add Key Modal**: Searchable platform picker with sticky categories, bulk key paste, multi-format importer (`.env`, `.json`, `.jsonc`, `.csv`, `.md`, `.txt`) with preview, and custom endpoint `Fetch models`
+- **Virtual Client Keys (`cg-...`)**: Share scoped, revocable tokens with coding agents instead of real upstream keys
+- **Encrypted Vault Export / Import**: Password-encrypted backups ON by default (toggleable)
+- **Outbound Proxy Matrix**: HTTP / HTTPS / SOCKS5 proxy support with per-provider toggle switches
+
+### Smart Routing, Failover & Resilience
+- **7 Routing Strategies**: `Manual`, `Balanced`, `Smartest`, `Fastest`, `Most Reliable`, `Custom Weights`, and `Decision` (prompt complexity heuristic)
+- **Named Fallback Chains (`auto:<name>`)**: Call custom chains directly via `model: "auto:coding"`
+- **Multi-Key Pool Rotation**: Round-robin key selection skipping keys currently in cooldown
+- **Circuit Breaker & `Retry-After` Parsing**: Automatic failover on `429`, `402`, `5xx`, and timeouts
+- **Pre-Flight Token Guard**: Offline token estimator prevents wasting requests exceeding context limits
+
+### One-Click Coding Agent Auto-Configurator
+Safely configure **21 coding agents** with **read → diff preview → automatic `.bak` backup → patch → 1-click restore**:
+
+> **Claude Code** · **OpenCode** · **Cline** · **Codex CLI** · **Continue** · **Aider** · **Goose** · **Qwen Code** · **Roo Code** · **Kilo Code** · **Crush** · **DeepSeek Harness** · **MiMo Code** · **AtomCode** · **OpenClaw** · **Hermes Agent** · **Pi** · **Reasonix** · **ZCode** · **Zero** · **Cursor**
+
+### Analytics, Observability & Local-First Tools
+- **8-KPI SQLite Analytics Dashboard** (`24h` / `7d` / `30d` / `90d` / `All time`): Requests, Success Rate, Input/Output Tokens, Avg Latency, P95 Latency, Avg TTFT, and **Est. Savings ($)**
+- **Filterable Request Inspector** (`All` / `Success` / `Errors` / `Canceled`) + JSON export
+- **Streaming Playground UI** with sampling controls (`temperature`, `top_p`, `max_tokens`), system prompt, `:online` toggle, and abort button
+- **Local-First Extras**: Offline BPE-style tokenizer, exact-hash & cosine semantic cache interfaces, reversible PII/secret redaction toggle, and offline **OpenAPI 3.1** spec (`/openapi.json`)
+- **Webhook Alerts & LAN Mode**: Optional HTTP / Discord / Telegram alert hooks and explicit opt-in `0.0.0.0:4100` headless LAN mode
+
+### Flagship Desktop App (Obsidian + Cinnabar)
+- **Frameless Unified Top Bar** with Adobe-style `File | View | Tools | Help` menus, `Ctrl+K` Command Palette, live `ONLINE` badge, and custom window controls
+- **Collapsible Icon-Rail Sidebar** (`Ctrl+B`) persisted across restarts
+- **System Tray Resident** with quick Copy Base URL, Start/Stop Gateway, and Quit
+- **Interactive First-Time Onboarding Tutorial** & **Auto-Updater** via GitHub Releases (`Stable` / `Beta`)
+
+---
 
 ## Quickstart
 
+### Option 1 — Windows Desktop App (Recommended)
+Download the latest release from **[GitHub Releases](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)**:
+- **`CinnabarGate-1.1.1-win-x64.exe`** — Windows x64 NSIS Installer
+- **`CinnabarGate-1.1.1-portable-x64.exe`** — Windows x64 Portable Executable
+
+Launch it and connect immediately to `http://127.0.0.1:4100`. All data, SQLite logs, and encrypted keys live safely in `%APPDATA%\CinnabarGate\data`.
+
+### Option 2 — Run from Source
 ```bash
+git clone https://github.com/Istiak-ahamed/CinnabarGate.git
+cd CinnabarGate
 npm install
 cp .env.example .env
 npm run build
 npm run start
 ```
 
-Open `http://127.0.0.1:4100` for the dashboard, or send API requests straight to `http://127.0.0.1:4100/v1/*`.
+Open `http://127.0.0.1:4100` for the web dashboard or point any OpenAI/Anthropic SDK at `http://127.0.0.1:4100/v1`.
 
-## Scripts
+---
 
-- `npm run dev` — Run gateway server in watch mode
-- `npm run dev:web` — Run Vite dev server (proxies `/health`, `/api`, `/v1` to port `4100`)
-- `npm run build` — Build server TypeScript + Vite dashboard bundle
-- `npm run typecheck` — Strict `tsc --noEmit` across server and web
-- `npm run test` — Run Vitest unit & integration suite
-- `npm run start` — Start compiled gateway server
-- `node scripts/package-desktop.mjs` — Assemble real offline desktop bundle in `dist/desktop-bundle`
+## CLI & TypeScript SDK
 
-## Implemented Modules (Phases 01–12)
+### TypeScript / Node.js SDK (`@cinnabargate/sdk`)
+```ts
+import { CinnabarGate } from "@cinnabargate/sdk";
 
-1. **Core Gateway Shell** — Hono HTTP server, Zod config schema, Obsidian + Cinnabar dashboard shell
-2. **Provider Registry** — 4 groups (`keyless`, `free`, `paid`, `custom`) with live HTTP `/models` validation
-3. **Encrypted Key Vault & Outbound Proxy** — AES-256-GCM upstream keys, scoped `cg-...` virtual client keys, HTTP/HTTPS/SOCKS5 proxy config with per-provider toggle
-4. **Core Proxy Endpoints** — `/v1/models`, `/v1/chat/completions` (SSE streaming + abort), `/v1/responses`, `/v1/embeddings`, `/v1/messages` (Anthropic-compat)
-5. **Resilience Engine** — Multi-key round-robin pool rotation, `429`/`402`/timeout failover, circuit breaker (`closed`/`open`/`half_open`), `Retry-After` parsing, live scoring
-6. **Routing Engine** — 7 strategies (`manual`, `balanced`, `smartest`, `fastest`, `most_reliable`, `custom`, `decision`), fallback chain editor, and live decision simulator
-7. **SQLite Logging & Analytics** — Built-in `node:sqlite` (WAL mode) storing request metadata, live metrics API, JSON export, and Logs UI
-8. **Coding Agents Auto-Configurator** — Safe `diff preview -> .bak backup -> patch -> restore` for 12 coding agents (Claude Code, Cline, OpenCode, Codex CLI, Continue, Aider, Goose, Qwen Code, Roo Code, Kilo Code, Crush, DeepSeek Harness)
-9. **Streaming Playground UI** — Live SSE chat, abort button, sampling controls, system prompt, and `:online` toggle
-10. **Local-First Extras** — Offline BPE-style tokenizer, exact-hash & cosine semantic cache interfaces, reversible PII/secret redaction toggle, and offline OpenAPI 3.1 spec (`/openapi.json`)
-11. **E2E Verification** — Automated Vitest suite + live `curl`/REST checks against keyless & open-catalog endpoints
-12. **Desktop Packaging** — Electron shell (`electron/main.cjs`), brand SVG asset, and real bundle packager (`scripts/package-desktop.mjs`)
+const client = new CinnabarGate({
+  baseUrl: "http://127.0.0.1:4100",
+  apiKey: process.env.CINNABARGATE_API_KEY, // optional cg-... virtual key
+});
 
-## Security Notes
+// Non-streaming
+const reply = await client.chat.completions.create({
+  model: "pollinations/openai-fast",
+  messages: [{ role: "user", content: "Explain circuit breakers in one sentence." }],
+});
 
-- Always binds to `127.0.0.1` by default.
-- Never commit `.env` or `data/`.
-- Use `CINNABAR_MASTER_KEY` for persistent AES-256-GCM encryption of upstream API keys.
-- Share only scoped `cg-...` virtual keys with local coding agents.
+// Streaming (AsyncIterable)
+const stream = await client.chat.completions.create({
+  model: "pollinations/openai-fast",
+  messages: [{ role: "user", content: "Count 1 to 5" }],
+  stream: true,
+});
+for await (const chunk of stream) {
+  process.stdout.write(chunk.choices?.[0]?.delta?.content ?? "");
+}
+```
+See [packages/sdk/README.md](./packages/sdk/README.md) for Responses, Anthropic Messages, Embeddings, Tools, and Error classes (`RateLimitError`, `CinnabarGateError`).
+
+### CLI (`@cinnabargate/cli`)
+```bash
+cinnabargate start                 # Start background gateway daemon
+cinnabargate status                # Live health, phase & monthly token budget
+cinnabargate doctor                # Check Node runtime, SQLite DB, port & providers
+cinnabargate keys list             # List masked upstream keys
+cinnabargate keys add groq gsk_... # Add encrypted provider key
+cinnabargate models budget         # Show enabled monthly token budget
+cinnabargate setup opencode        # Preview diff for OpenCode (add --apply for .bak patch)
+```
+See [packages/cli/README.md](./packages/cli/README.md) for full CLI documentation.
+
+### Quick `curl` Test
+```bash
+curl http://127.0.0.1:4100/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"pollinations/openai-fast","messages":[{"role":"user","content":"Reply with OK"}]}'
+```
+
+---
+
+## Development Scripts
+
+| Script | Description |
+| :--- | :--- |
+| `npm run dev` | Run gateway server in watch mode |
+| `npm run dev:web` | Run Vite dev server (proxies `/health`, `/api`, `/v1` to `4100`) |
+| `npm run build` | Compile server TypeScript, Vite web bundle, and `esbuild` single-file server |
+| `npm run build:sdk` | Build `@cinnabargate/sdk` (ESM + CJS + `.d.ts`) |
+| `npm run build:cli` | Build `@cinnabargate/cli` executable |
+| `npm run desktop:win` | Generate `.ico`/`.png` icons and build Windows NSIS + portable `.exe` |
+| `npm run typecheck` | Strict TypeScript checks across server and web |
+| `npm run test` | Run Vitest unit & integration test suite |
+
+---
+
+## Security
+
+- **Localhost-first by default:** Binds strictly to `127.0.0.1:4100`.
+- **Encrypted at rest:** Upstream API keys use AES-256-GCM encryption via `CINNABAR_MASTER_KEY`.
+- **Least privilege:** Share scoped, revocable `cg-...` virtual keys with agents — never expose real upstream keys.
+- **No secrets committed:** `.env`, `data/`, `*.db`, and `release/` are gitignored.
+
+---
+
+## License & Author
+
+MIT © 2026 **Istiak Ahamed** · A **Cinnabar Studio** project.  
+If CinnabarGate saves you time or API costs, please consider giving it a ⭐ on [GitHub](https://github.com/Istiak-ahamed/CinnabarGate)!
+
+---
+
+<sub>Keywords: open-source LLM gateway, self-hosted OpenAI proxy, Anthropic Messages proxy, local-first AI router, free tier LLM aggregator, multi-key rotation, circuit breaker, coding agent proxy, Claude Code proxy, OpenCode proxy, Cline proxy, Aider proxy, Electron AI desktop app, TypeScript LLM SDK, SQLite LLM observability.</sub>
