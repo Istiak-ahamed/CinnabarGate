@@ -93,7 +93,14 @@ export class KeyManager {
       clientKeys: [...this.clientKeys.values()],
       proxy: this.proxyConfig,
     };
-    fs.writeFileSync(this.persistPath, JSON.stringify(snapshot, null, 2), "utf-8");
+    // 0600: the vault holds AES-GCM ciphertext, but the file should still not be
+    // world-readable on a shared machine.
+    fs.writeFileSync(this.persistPath, JSON.stringify(snapshot, null, 2), { encoding: "utf-8", mode: 0o600 });
+    try {
+      fs.chmodSync(this.persistPath, 0o600);
+    } catch {
+      // best-effort on platforms without POSIX modes
+    }
   }
 
   // ---- Provider API keys ----
@@ -124,19 +131,33 @@ export class KeyManager {
     return filtered.map((k) => this.toPublicProviderKey(k));
   }
 
+  /** Count enabled keys for a provider WITHOUT decrypting (safe when the master
+   *  key changed and some ciphertext no longer opens). */
+  hasProviderKeys(providerId: string): boolean {
+    for (const k of this.providerKeys.values()) {
+      if (k.providerId === providerId && k.enabled) return true;
+    }
+    return false;
+  }
+
   getDecryptedProviderKeys(
     providerId: string,
   ): Array<{ id: string; label: string; apiKey: string; weight: number; priority: number }> {
-    return [...this.providerKeys.values()]
+    const out: Array<{ id: string; label: string; apiKey: string; weight: number; priority: number }> = [];
+    for (const k of [...this.providerKeys.values()]
       .filter((k) => k.providerId === providerId && k.enabled)
-      .sort((a, b) => a.priority - b.priority)
-      .map((k) => ({
-        id: k.id,
-        label: k.label,
-        apiKey: decryptSecret(k.encryptedKey, this.masterKey),
-        weight: k.weight,
-        priority: k.priority,
-      }));
+      .sort((a, b) => a.priority - b.priority)) {
+      let apiKey: string;
+      try {
+        apiKey = decryptSecret(k.encryptedKey, this.masterKey);
+      } catch {
+        // A key encrypted under a different master key can no longer be opened.
+        // Skip it instead of throwing, so one stale key cannot 500 the whole gateway.
+        continue;
+      }
+      out.push({ id: k.id, label: k.label, apiKey, weight: k.weight, priority: k.priority });
+    }
+    return out;
   }
 
   patchProviderKey(id: string, raw: PatchProviderKeyInput): PublicProviderKey | null {

@@ -135,9 +135,7 @@ export class ProviderRegistry {
     const byProvider: MonthlyTokenBudget["byProvider"] = [];
 
     for (const provider of this.list()) {
-      const hasKey = keyManager
-        ? keyManager.getDecryptedProviderKeys(provider.id).length > 0
-        : false;
+      const hasKey = keyManager ? keyManager.hasProviderKeys(provider.id) : false;
       const isKeylessOpen = !provider.requiresKey && provider.verification === "verified_open";
       if (!hasKey && !isKeylessOpen) continue;
 

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Hono, type Context, type Next } from "hono";
@@ -40,6 +41,31 @@ const MIME_TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+/**
+ * Resolve the vault master key. If CINNABAR_MASTER_KEY is set, use it. Otherwise
+ * read-or-create a per-install random key file (0600) under dataDir, so the vault
+ * is never encrypted with the public fallback string and keys still persist.
+ */
+export function resolveMasterKey(config: AppConfig): string {
+  if (config.masterKey && config.masterKey.trim().length > 0) return config.masterKey.trim();
+  if (process.env.VITEST) return config.masterKey;
+  const keyFile = path.join(config.dataDir, ".master.key");
+  try {
+    if (fs.existsSync(keyFile)) {
+      const existing = fs.readFileSync(keyFile, "utf-8").trim();
+      if (existing.length > 0) return existing;
+    }
+    fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(keyFile, generated, { encoding: "utf-8", mode: 0o600 });
+    try { fs.chmodSync(keyFile, 0o600); } catch { /* best effort */ }
+    return generated;
+  } catch {
+    // If the key file cannot be managed, fall back to the configured (possibly empty) key.
+    return config.masterKey;
+  }
+}
+
 export function createApp(
   config: AppConfig,
   options?: {
@@ -56,7 +82,12 @@ export function createApp(
   const webDistDir =
     options?.webDistDir ?? config.webDistDir ?? path.resolve(process.cwd(), "dist/web");
   const registry = options?.registry ?? new ProviderRegistry();
-  const keyManager = options?.keyManager ?? new KeyManager({ masterKey: config.masterKey });
+  const keyManager = options?.keyManager ?? new KeyManager({
+    masterKey: resolveMasterKey(config),
+    // Persist the vault so keys survive a restart (the README promises this).
+    // Tests run in-memory.
+    persistPath: process.env.VITEST ? undefined : path.join(config.dataDir, "vault.json"),
+  });
   const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl);
   const breaker = new CircuitBreaker();
   const scorer = new LiveScorer();
