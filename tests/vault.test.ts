@@ -9,9 +9,9 @@ import { KeyManager } from "../src/server/keyManager.js";
 const PASSPHRASE = "correct horse battery";
 const SECRET = "gsk_real_secret_value_123456";
 
-function install(masterKey: string) {
+function install(masterKey: string, env: NodeJS.ProcessEnv = {}) {
   const km = new KeyManager({ masterKey });
-  const app = createApp(loadConfig({}), { webDistDir: "/nonexistent-dist-web", keyManager: km });
+  const app = createApp(loadConfig(env), { webDistDir: "/nonexistent-dist-web", keyManager: km });
   const post = (path: string, body: unknown, env?: object) =>
     app.request(
       `/api/keys/vault/${path}`,
@@ -102,6 +102,14 @@ describe("vault backup", () => {
     const from = (remoteAddress: string) => ({ incoming: { socket: { remoteAddress } } });
     expect((await source.post("export", { passphrase: PASSPHRASE }, from("192.168.1.50"))).status).toBe(403);
     expect((await source.post("export", { passphrase: PASSPHRASE }, from("::ffff:127.0.0.1"))).status).toBe(200);
+  });
+
+  it("allows a remote export only when it is explicitly enabled", async () => {
+    const remote = { incoming: { socket: { remoteAddress: "172.17.0.1" } } };
+    for (const [value, status] of [["true", 200], ["TRUE", 200], ["false", 403], ["1", 403], [undefined, 403]] as const) {
+      const { post } = install("docker", { ALLOW_REMOTE_VAULT_EXPORT: value });
+      expect((await post("export", { passphrase: PASSPHRASE }, remote)).status, String(value)).toBe(status);
+    }
   });
 
   it("allows the export over a real loopback socket", async () => {

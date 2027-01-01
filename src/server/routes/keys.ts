@@ -60,7 +60,7 @@ function isLocalPeer(c: Context): boolean {
   return address === "::1" || /^(::ffff:)?127\./.test(address);
 }
 
-export function createKeysRouter(keyManager: KeyManager): Hono {
+export function createKeysRouter(keyManager: KeyManager, options?: { allowRemoteExport?: boolean }): Hono {
   const router = new Hono();
 
   // Provider keys (masked responses only)
@@ -165,9 +165,15 @@ export function createKeysRouter(keyManager: KeyManager): Hono {
 
     // An encrypted export carries real upstream keys, and the caller picks the passphrase.
     // In LAN mode that must not be available to other devices on the network.
-    if (!isLocalPeer(c)) {
+    if (!options?.allowRemoteExport && !isLocalPeer(c)) {
       return c.json(
-        { error: { message: "Encrypted vault export is only available from this machine", type: "forbidden" } },
+        {
+          error: {
+            message:
+              "Encrypted vault export is only available from this machine. Inside Docker every request looks remote: set ALLOW_REMOTE_VAULT_EXPORT=true if only you can reach this port.",
+            type: "forbidden",
+          },
+        },
         403,
       );
     }
