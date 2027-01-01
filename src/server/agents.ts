@@ -25,6 +25,11 @@ export interface AgentPatchPreview {
   diff: DiffLine[];
 }
 
+/** Whether a config already points at CinnabarGate: every patch writes its URL, its name or a cg- key. */
+function isPatched(content: string, gatewayUrl: string): boolean {
+  return content.includes(gatewayUrl.replace(/\/+$/, "")) || /cinnabar|\bcg-[\w-]{8,}/i.test(content);
+}
+
 export class AgentConfigurator {
   private readonly homeDir: string;
 
@@ -95,7 +100,9 @@ export class AgentConfigurator {
     let backupPath: string | null = null;
     if (preview.exists) {
       backupPath = `${preview.configPath}.bak`;
-      fs.copyFileSync(preview.configPath, backupPath);
+      // Applying twice must not replace the user's original with our own patched file.
+      const keepOriginal = fs.existsSync(backupPath) && isPatched(preview.before, options.gatewayUrl);
+      if (!keepOriginal) fs.copyFileSync(preview.configPath, backupPath);
     }
     fs.writeFileSync(preview.configPath, preview.after, "utf-8");
     return { applied: true, configPath: preview.configPath, backupPath };
