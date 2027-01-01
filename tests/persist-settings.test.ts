@@ -44,7 +44,10 @@ describe("settings survive a restart", () => {
     const second = start();
     expect(await second.get("/api/settings/alerts")).toMatchObject({ enabled: true, type: "discord", url: "https://hooks.example.com/secret" });
     expect(await second.get("/api/settings/network")).toMatchObject({ lanMode: true });
-    expect(fs.statSync(path.join(dir, "settings.json")).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX modes, and the release workflow runs the tests there too.
+    if (process.platform !== "win32") {
+      expect(fs.statSync(path.join(dir, "settings.json")).mode & 0o777).toBe(0o600);
+    }
   });
 
   it("starts with defaults when a settings file is damaged or invalid", async () => {
