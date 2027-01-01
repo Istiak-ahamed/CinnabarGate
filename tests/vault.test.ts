@@ -28,7 +28,8 @@ function seeded() {
   return source;
 }
 
-describe("vault backup", () => {
+// scrypt is slow on purpose, and some tests derive several keys, so allow for a busy machine.
+describe("vault backup", { timeout: 30_000 }, () => {
   it("restores working keys into a fresh install with a different master key", async () => {
     const source = seeded();
     const { token } = source.km.createClientKey({ name: "OpenCode" });
