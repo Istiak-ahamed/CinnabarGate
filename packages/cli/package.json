@@ -2,13 +2,42 @@
   "name": "@cinnabargate/cli",
   "version": "1.1.1",
   "description": "Command-line manager for CinnabarGate Local-First LLM Gateway",
+  "author": "Istiak-ahamed <istiak@cinnabargate.dev>",
+  "license": "MIT",
+  "homepage": "https://github.com/Istiak-ahamed/CinnabarGate#cli--typescript-sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Istiak-ahamed/CinnabarGate.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/Istiak-ahamed/CinnabarGate/issues"
+  },
+  "keywords": [
+    "cinnabargate",
+    "llm-gateway",
+    "cli",
+    "openai-proxy",
+    "anthropic-proxy",
+    "coding-agents",
+    "local-first"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "cinnabargate": "./dist/index.js"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
-    "build": "node ./scripts/build.mjs"
-  },
-  "license": "MIT"
+    "build": "node ./scripts/build.mjs",
+    "prepublishOnly": "npm run build"
+  }
 }

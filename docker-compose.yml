@@ -1,0 +1,24 @@
+services:
+  cinnabargate:
+    build: .
+    image: cinnabargate:latest
+    container_name: cinnabargate
+    restart: unless-stopped
+    # Localhost-only by default; change to "4100:4100" only if you intentionally want LAN access.
+    ports:
+      - "127.0.0.1:4100:4100"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4100"
+      LOG_LEVEL: "info"
+      DATA_DIR: "/app/data"
+      DATABASE_PATH: "/app/data/cinnabargate.db"
+      # Set a strong random secret in production, or leave empty to auto-generate /app/data/.master.key
+      CINNABAR_MASTER_KEY: "${CINNABAR_MASTER_KEY:-}"
+      # Optional: declare a custom UI/reverse-proxy origin
+      CORS_ORIGIN: "${CORS_ORIGIN:-http://127.0.0.1:4100}"
+    volumes:
+      - cinnabargate_data:/app/data
+
+volumes:
+  cinnabargate_data:

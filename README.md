@@ -11,7 +11,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Istiak-ahamed/CinnabarGate/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/Istiak-ahamed/CinnabarGate?color=dc4c2e&label=release&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2E9E6B?style=flat-square)](./LICENSE)
-[![Platform: Windows | Node.js](https://img.shields.io/badge/platform-Windows%20%7C%20Node.js-141418?style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases)
+[![Platform: Windows | macOS | Linux | Docker](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-141418?style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases)
 [![Providers](https://img.shields.io/badge/providers-104-dc4c2e?style=flat-square)](#supported-providers--unified-search)
 [![Coding Agents](https://img.shields.io/badge/coding%20agents-21-1E1E24?style=flat-square)](#one-click-coding-agent-auto-configurator)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-2E9E6B?style=flat-square)](./CONTRIBUTING.md)
@@ -21,19 +21,47 @@
 
 One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search providers**, **117 catalog models**, automatic failover, multi-key rotation, AES-256-GCM secret encryption, SQLite analytics, a TypeScript SDK, CLI, and 1-click auto-configuration for **21 coding agents**.
 
+---
+
+## Live Preview
+
+<div align="center">
+  <img src="./assets/demo.gif" width="100%" alt="CinnabarGate dashboard walkthrough: Home, Providers, API Keys & Vault, Routing & Chains, 21 Coding Agents, Analytics & Playground" />
+</div>
+
+<details>
+<summary>View full-resolution screenshots (Home, 104 Providers, 21 Coding Agents, Analytics)</summary>
+
+| Command Deck (Home) | 104 Providers & Keyless Start |
+| :---: | :---: |
+| ![Command Deck](./assets/screenshots/home.png) | ![Models & Providers](./assets/screenshots/providers.png) |
+
+| 21 Coding Agent Auto-Configurators | 8-KPI SQLite Analytics & Logs |
+| :---: | :---: |
+| ![Coding Agents](./assets/screenshots/agents.png) | ![Analytics & Logs](./assets/screenshots/analytics.png) |
+
+</details>
 
 ---
 
 ## Quickstart
 
-### Option 1 — Windows Desktop App (Recommended)
+### Option 1 — Desktop App (Windows, macOS & Linux)
 Download the latest release from **[GitHub Releases](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)**:
-- **`CinnabarGate-1.1.1-win-x64.exe`** — Windows x64 NSIS Installer
-- **`CinnabarGate-1.1.1-portable-x64.exe`** — Windows x64 Portable Executable
+- **Windows:** `CinnabarGate-1.1.1-win-x64.exe` (NSIS installer) or `CinnabarGate-1.1.1-portable-x64.exe` (portable)
+- **macOS / Linux:** Build locally via `npm run desktop:mac` (`.dmg`/`.zip`) or `npm run desktop:linux` (`.AppImage`/`.deb`), or grab tagged CI artifacts from `.github/workflows/release.yml`
 
-Launch it and connect immediately to `http://127.0.0.1:4100`. All data, SQLite logs, and encrypted keys live safely in `%APPDATA%\CinnabarGate\data`.
+Launch it and connect immediately to `http://127.0.0.1:4100`. All data, SQLite logs, and encrypted keys live safely in your OS app-data directory (`%APPDATA%\CinnabarGate\data` on Windows).
 
-### Option 2 — Run from Source
+### Option 2 — Docker (Headless Self-Hosting)
+```bash
+git clone https://github.com/Istiak-ahamed/CinnabarGate.git
+cd CinnabarGate
+docker compose up -d
+```
+Binds strictly to `127.0.0.1:4100` by default and persists SQLite analytics and the encrypted key vault in the `cinnabargate_data` volume (zero external database containers needed).
+
+### Option 3 — Run from Source
 ```bash
 git clone https://github.com/Istiak-ahamed/CinnabarGate.git
 cd CinnabarGate
@@ -94,7 +122,7 @@ flowchart LR
 | Feature | CinnabarGate | OpenRouter | LiteLLM | Portkey GW |
 | :--- | :---: | :---: | :---: | :---: |
 | **100% Local-First / Self-Hosted** | Yes (`127.0.0.1`) | No (Cloud) | Yes | Yes |
-| **Native Desktop App + System Tray** | **Yes (Windows)** | No | No | No |
+| **Native Desktop App + System Tray** | **Yes (Win / Mac / Linux)** | No | No | No |
 | **Encrypted Multi-Key Vault (AES-256-GCM)** | **Yes** | Cloud-held | Env / DB | Partial |
 | **Scoped Virtual Client Keys (`cg-...`)** | **Yes** | Yes | Yes | Yes |
 | **OpenAI + Anthropic + Responses + Search** | **Yes** | OpenAI | Yes | Yes |
@@ -280,6 +308,9 @@ Read [CONTRIBUTING.md](./CONTRIBUTING.md) to get running locally in under 2 minu
 | `npm run build:sdk` | Build `@cinnabargate/sdk` (ESM + CJS + `.d.ts`) |
 | `npm run build:cli` | Build `@cinnabargate/cli` executable |
 | `npm run desktop:win` | Generate `.ico`/`.png` icons and build Windows NSIS + portable `.exe` |
+| `npm run desktop:mac` | Build macOS `.dmg` and `.zip` (`arm64` + `x64`) |
+| `npm run desktop:linux` | Build Linux `.AppImage` and `.deb` (`x64`) |
+| `npm run publish:packages` | Build & publish `@cinnabargate/sdk` and `@cinnabargate/cli` to npm |
 | `npm run typecheck` | Strict TypeScript checks across server and web |
 | `npm run test` | Run Vitest unit & integration test suite |
 
