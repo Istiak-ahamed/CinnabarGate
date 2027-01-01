@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions (Q&A, Ideas, Showcase)
+    url: https://github.com/Istiak-ahamed/CinnabarGate/discussions
+    about: Ask questions, share routing configs, or discuss ideas with the community.
+  - name: Security Vulnerability Report
+    url: https://github.com/Istiak-ahamed/CinnabarGate/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue.

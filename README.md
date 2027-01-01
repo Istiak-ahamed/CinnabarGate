@@ -8,14 +8,16 @@
 
 One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search providers**, **117 catalog models**, automatic failover, multi-key rotation, AES-256-GCM secret encryption, SQLite analytics, a TypeScript SDK, CLI, and 1-click auto-configuration for **21 coding agents**.
 
+[![CI](https://img.shields.io/github/actions/workflow/status/Istiak-ahamed/CinnabarGate/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/Istiak-ahamed/CinnabarGate?color=dc4c2e&label=release&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2E9E6B?style=flat-square)](./LICENSE)
 [![Platform: Windows | Node.js](https://img.shields.io/badge/platform-Windows%20%7C%20Node.js-141418?style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases)
 [![Providers](https://img.shields.io/badge/providers-104-dc4c2e?style=flat-square)](#supported-providers--unified-search)
 [![Coding Agents](https://img.shields.io/badge/coding%20agents-21-1E1E24?style=flat-square)](#one-click-coding-agent-auto-configurator)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-2E9E6B?style=flat-square)](./CONTRIBUTING.md)
 [![GitHub Stars](https://img.shields.io/github/stars/Istiak-ahamed/CinnabarGate?style=flat-square&color=dc4c2e)](https://github.com/Istiak-ahamed/CinnabarGate/stargazers)
 
-**[Download Windows App (v1.1.1)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)** · **[Quickstart](#quickstart)** · **[CLI & SDK](#cli--typescript-sdk)** · **[Comparison](#why-cinnabargate)** · **[Report Bug](https://github.com/Istiak-ahamed/CinnabarGate/issues)**
+**[Download Windows App (v1.1.1)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)** · **[Quickstart](#quickstart)** · **[CLI & SDK](#cli--typescript-sdk)** · **[Contributing](./CONTRIBUTING.md)** · **[Discussions](https://github.com/Istiak-ahamed/CinnabarGate/discussions)** · **[Good First Issues](https://github.com/Istiak-ahamed/CinnabarGate/labels/good%20first%20issue)**
 
 </div>
 
@@ -36,6 +38,37 @@ Most developers juggle half a dozen LLM API keys, free-tier rate limits (`429`),
 | **Built-in SQLite Analytics (zero Docker)** | **Yes (`node:sqlite`)** | Cloud | Postgres | Cloud |
 | **21 Coding Agent Auto-Configurators (`.bak`)** | **Yes** | Manual | Manual | Manual |
 | **TypeScript SDK + CLI Included** | **Yes** | SDK | Python SDK | SDK |
+
+### How It Works
+
+```mermaid
+flowchart LR
+  subgraph Clients["Local Clients & Coding Agents"]
+    A["Claude Code / Cline / OpenCode / Aider (21 Agents)"]
+    B["OpenAI & Anthropic SDKs / CLI / curl"]
+    C["Desktop Control Deck & Web Dashboard"]
+  end
+
+  subgraph Gateway["CinnabarGate (http://127.0.0.1:4100)"]
+    G1["Universal Proxy (/v1/chat, /v1/messages, /v1/responses, /v1/search)"]
+    G2["Smart Router + Circuit Breaker + Multi-Key Pool"]
+    G3["AES-256-GCM Key Vault + Virtual cg-... Keys"]
+    G4["Local SQLite Analytics (node:sqlite)"]
+  end
+
+  subgraph Upstream["104 Providers & Local Runtimes"]
+    U1["Free-Tier & Keyless Cloud APIs"]
+    U2["Paid Providers (OpenAI, Anthropic, etc.)"]
+    U3["Local Runtimes (Ollama / LM Studio)"]
+    U4["Unified Web Search (8 Providers)"]
+  end
+
+  A & B & C --> G1
+  G1 --> G2
+  G2 --> G3
+  G1 --> G4
+  G2 --> U1 & U2 & U3 & U4
+```
 
 ---
 
@@ -184,6 +217,20 @@ curl http://127.0.0.1:4100/v1/chat/completions \
 - **Encrypted at rest:** Upstream API keys use AES-256-GCM encryption via `CINNABAR_MASTER_KEY`.
 - **Least privilege:** Share scoped, revocable `cg-...` virtual keys with agents — never expose real upstream keys.
 - **No secrets committed:** `.env`, `data/`, `*.db`, and `release/` are gitignored.
+- **Vulnerability reporting:** See [SECURITY.md](./SECURITY.md) for private disclosure via GitHub Security Advisories.
+
+---
+
+## Contributing & Roadmap
+
+Contributions of all sizes are welcome! CinnabarGate is designed to be easy to extend without heavy infrastructure (zero Docker, pure TypeScript + native `node:sqlite`):
+
+- **Browse [`good first issue`](https://github.com/Istiak-ahamed/CinnabarGate/labels/good%20first%20issue)** — scoped starter tasks ready to pick up
+- **Add a provider or coding agent** — open a PR touching `src/core/providers.ts` or `src/core/agents.ts` with a unit test
+- **Help with roadmap goals** — macOS & Linux desktop packaging, official Docker image, additional provider/agent presets, and local security hardening
+- **Join [GitHub Discussions](https://github.com/Istiak-ahamed/CinnabarGate/discussions)** — share routing chains, ask questions, or propose ideas
+
+Read [CONTRIBUTING.md](./CONTRIBUTING.md) to get running locally in under 2 minutes.
 
 ---
 

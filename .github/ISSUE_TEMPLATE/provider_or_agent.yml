@@ -1,0 +1,43 @@
+name: Add Provider or Coding Agent
+description: Request or propose adding a new LLM/search provider preset or coding agent auto-configurator
+title: "[Catalog]: "
+labels: ["enhancement", "good first issue"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Addition Type
+      options:
+        - LLM / Search Provider Preset (src/core/providers.ts)
+        - Coding Agent Auto-Configurator (src/core/agents.ts)
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Provider or Agent Name
+      placeholder: e.g., Fireworks AI / Windsurf / Zed
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Official Documentation / API Endpoint URL
+      placeholder: https://docs.example.com/api
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Technical Details
+      description: |
+        - For a **Provider**: Base URL, OpenAI vs. Anthropic compatibility, `/models` path, free-tier or paid, and published rate/quota info (if any).
+        - For a **Coding Agent**: Config file path (relative to home dir), format (`json` / `toml` / `yaml`), and required env/config keys.
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to submit a PR for this addition!
