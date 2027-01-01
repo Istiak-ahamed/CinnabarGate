@@ -1,3 +1,5 @@
+export type { AnthropicRequestBody } from "./anthropicBridge.js";
+
 export interface ParsedModelTarget {
   providerId: string | null;
   model: string;
