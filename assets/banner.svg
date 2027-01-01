@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">CinnabarGate</title>
+  <desc id="d">Coding agents, SDKs and the desktop app connect to one local endpoint, 127.0.0.1:4100, which routes to free, paid, local and search providers.</desc>
+  <rect width="1280" height="440" rx="20" fill="#0B0B0D"/>
+  <rect x="1" y="1" width="1278" height="438" rx="19" fill="none" stroke="#2A2A32" stroke-width="2"/>
+
+  <g transform="translate(64 84)">
+    <rect width="72" height="72" rx="15" fill="#141418" stroke="#2A2A32" stroke-width="2"/>
+    <path d="M18 21h36v8H26v14h28v8H18z" fill="#E34234"/>
+    <rect x="35" y="31.500" width="19" height="9" fill="#F3F1EE"/>
+  </g>
+  <text x="64" y="226" font-size="60" font-weight="700" letter-spacing="-1.500" fill="#F3F1EE">CinnabarGate</text>
+  <text x="64" y="276" font-size="25" fill="#B9B7B3">One local endpoint for every model,</text>
+  <text x="64" y="310" font-size="25" fill="#B9B7B3">key and coding agent you use.</text>
+  <text x="64" y="364" font-size="19" fill="#8E8C88">Runs on your machine. Keys and logs are stored there.</text>
+
+  <g fill="none" stroke="#4A4A55" stroke-width="2">
+    <path d="M748 108C796 108 788 220 832 220M748 220H832M748 332C796 332 788 220 832 220"/>
+    <path d="M1000 220C1044 220 1030 80 1072 80M1000 220C1044 220 1036 173 1072 173M1000 220C1044 220 1036 267 1072 267M1000 220C1044 220 1030 360 1072 360"/>
+  </g>
+
+  <g font-size="19" fill="#F3F1EE" text-anchor="middle">
+    <g fill="#141418" stroke="#2A2A32" stroke-width="2">
+      <rect x="568" y="80" width="180" height="56" rx="12"/><rect x="568" y="192" width="180" height="56" rx="12"/><rect x="568" y="304" width="180" height="56" rx="12"/>
+      <rect x="1072" y="54" width="152" height="52" rx="12"/><rect x="1072" y="147" width="152" height="52" rx="12"/><rect x="1072" y="241" width="152" height="52" rx="12"/><rect x="1072" y="334" width="152" height="52" rx="12"/>
+    </g>
+    <text x="658" y="115">21 coding agents</text><text x="658" y="227">SDK, CLI and curl</text><text x="658" y="339">Desktop app</text>
+    <text x="1148" y="87">Free tier</text><text x="1148" y="180">Paid</text><text x="1148" y="274">Local</text><text x="1148" y="367">Web search</text>
+  </g>
+
+  <rect x="832" y="152" width="168" height="136" rx="16" fill="#E34234"/>
+  <g text-anchor="middle" fill="#0B0B0D">
+    <text x="916" y="196" font-size="18" font-weight="600">127.0.0.1</text>
+    <text x="916" y="236" font-size="38" font-weight="700">:4100</text>
+    <text x="916" y="266" font-size="15" font-weight="600">/v1</text>
+  </g>
+</svg>
