@@ -6,9 +6,22 @@ import {
   responsesToChatRequest,
   type AnthropicRequestBody,
 } from "../core/protocol.js";
-import type { ProviderPreset } from "../core/providers.js";
+import type { ProviderPreset, ProviderProtocol } from "../core/providers.js";
 import type { KeyManager } from "./keyManager.js";
 import type { ProviderRegistry } from "./providers.js";
+import {
+  CircuitBreaker,
+  executeWithFailover,
+  isKeyFailureStatus,
+  KeyPoolRotator,
+  LiveScorer,
+  parseRetryAfterMs,
+} from "./resilience.js";
+import { RoutingEngine } from "./routing.js";
+
+/** A rejected key will not fix itself in seconds, so rest it longer than a rate-limited one. */
+const REJECTED_KEY_COOLDOWN_MS = 10 * 60 * 1000;
+const DEFAULT_COOLDOWN_MS = 30_000;
 
 function joinUrl(baseUrl: string, subPath: string): string {
   const base = baseUrl.replace(/\/+$/, "");
@@ -54,8 +67,9 @@ function parseJson(text: string): unknown {
  * Headers the /v1/* request logger reads. Token headers are sent only when the
  * upstream reported usage.
  */
-function gatewayHeaders(target: UpstreamTarget, body?: unknown): Record<string, string> {
+function gatewayHeaders({ target, attempts }: UpstreamResult, body?: unknown): Record<string, string> {
   const headers: Record<string, string> = {
+    "X-Cinnabar-Attempts": String(attempts),
     "X-Cinnabar-Provider": target.provider.id,
     // The model name is client input, and a non-ASCII header value would throw.
     "X-Cinnabar-Model": target.model.replace(/[^\x20-\x7e]/g, "?").slice(0, 200),
@@ -71,7 +85,42 @@ function gatewayHeaders(target: UpstreamTarget, body?: unknown): Record<string, 
 export interface UpstreamTarget {
   provider: ProviderPreset;
   model: string;
-  apiKey: string | null;
+}
+
+interface UpstreamResult {
+  upstream: Response;
+  target: UpstreamTarget;
+  /** Upstream calls made, counting every key and provider tried. */
+  attempts: number;
+}
+
+interface PoolKey {
+  id: string;
+  apiKey: string;
+  weight: number;
+  priority: number;
+}
+
+export interface GatewayRouting {
+  breaker: CircuitBreaker;
+  scorer: LiveScorer;
+  engine: RoutingEngine;
+}
+
+/** Prompt text used to rank a chain (complexity and the pre-flight token guard). */
+function promptText(body: Record<string, unknown>): string {
+  const textOf = (content: unknown): string => {
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        const block = (part ?? {}) as { text?: unknown; content?: unknown };
+        return typeof block.text === "string" ? block.text : textOf(block.content);
+      })
+      .join("\n");
+  };
+  return [body.system, body.instructions, body.messages, body.input].map(textOf).filter(Boolean).join("\n");
 }
 
 export class ProxyError extends Error {
@@ -86,13 +135,22 @@ export class ProxyError extends Error {
 
 export class GatewayProxy {
   private readonly fetchImpl: typeof fetch;
+  private readonly routing: GatewayRouting;
+  private readonly rotator = new KeyPoolRotator();
 
   constructor(
     private readonly registry: ProviderRegistry,
     private readonly keyManager: KeyManager,
     fetchImpl?: typeof fetch,
+    routing?: GatewayRouting,
   ) {
     this.fetchImpl = fetchImpl ?? fetch;
+    const scorer = routing?.scorer ?? new LiveScorer();
+    this.routing = routing ?? {
+      breaker: new CircuitBreaker(),
+      scorer,
+      engine: new RoutingEngine(registry, scorer),
+    };
   }
 
   authenticateVirtualKey(authHeader?: string | null, xApiKey?: string | null): void {
@@ -106,65 +164,165 @@ export class GatewayProxy {
     }
   }
 
-  resolveTarget(rawModel: string): UpstreamTarget {
-    const parsed = parseModelTarget(rawModel);
+  /**
+   * Turns a model name into the upstreams to try, best first.
+   *
+   * - `provider/model` and bare model names give exactly one target. Keys may rotate,
+   *   but the request never moves to a provider the client did not ask for.
+   * - `cinnabar/auto`, `cinnabar/auto-free` and `auto:<chain>` give a ranked chain.
+   */
+  resolveTargets(rawModel: string, body: Record<string, unknown>, accepts: ProviderProtocol[]): UpstreamTarget[] {
+    const requested = rawModel.trim();
+    const chainName = /^(?:cinnabar\/)?auto:([\w-]+)$/.exec(requested)?.[1];
+    if (chainName && Object.hasOwn(this.routing.engine.getConfig().namedChains, chainName)) {
+      return this.resolveChain(requested, body, accepts, { chainName });
+    }
+    if (requested.startsWith("auto:")) {
+      throw new ProxyError(`Unknown routing chain "${requested}"`, 404, "chain_not_found");
+    }
+
+    const parsed = parseModelTarget(requested);
+    if (parsed.providerId === "cinnabar") {
+      return this.resolveChain(requested, body, accepts, { freeOnly: parsed.model === "auto-free" });
+    }
 
     let provider: ProviderPreset | undefined;
-    let model = parsed.model;
-
-    if (parsed.providerId && parsed.providerId !== "cinnabar") {
+    if (parsed.providerId) {
       provider = this.registry.get(parsed.providerId);
       if (!provider) {
         throw new ProxyError(`Unknown provider "${parsed.providerId}"`, 404, "provider_not_found");
       }
-    } else if (parsed.providerId === "cinnabar") {
-      // Pick first configured provider with a key, else keyless verified_open provider (e.g. pollinations)
-      const candidates = this.registry.list();
-      provider =
-        candidates.find(
-          (p) =>
-            p.id !== "cinnabar" &&
-            (parsed.model === "auto-free" ? p.group === "keyless" || p.group === "free" : true) &&
-            (!p.requiresKey && p.verification === "verified_open"),
-        ) ??
-        candidates.find((p) => this.keyManager.getDecryptedProviderKeys(p.id).length > 0);
-      if (!provider) {
-        throw new ProxyError(
-          "No configured or verified keyless provider available for cinnabar/auto",
-          503,
-          "no_provider_available",
-        );
-      }
-      model = provider.id === "pollinations" ? "openai-fast" : parsed.model;
     } else {
       // Bare model name: try finding a provider that has a key configured
-      const withKeys = this.registry
-        .list()
-        .filter((p) => this.keyManager.getDecryptedProviderKeys(p.id).length > 0);
-      if (withKeys.length > 0) {
-        provider = withKeys[0];
-      } else {
-        provider = this.registry.get("pollinations");
-      }
+      provider =
+        this.registry.list().find((p) => this.keyManager.getDecryptedProviderKeys(p.id).length > 0) ??
+        this.registry.get("pollinations");
       if (!provider) {
         throw new ProxyError("No provider available to serve request", 503, "no_provider_available");
       }
     }
-
-    const keys = this.keyManager.getDecryptedProviderKeys(provider.id);
-    if (provider.requiresKey && keys.length === 0) {
+    if (!this.isConfigured(provider)) {
       throw new ProxyError(
         `No API key configured for provider "${provider.id}". Add one in API Keys.`,
         401,
         "missing_provider_key",
       );
     }
+    return [{ provider, model: parsed.model }];
+  }
 
-    return {
-      provider,
-      model,
-      apiKey: keys[0]?.apiKey ?? null,
-    };
+  private isConfigured(provider: ProviderPreset): boolean {
+    return !provider.requiresKey || this.keyManager.getDecryptedProviderKeys(provider.id).length > 0;
+  }
+
+  private resolveChain(
+    requested: string,
+    body: Record<string, unknown>,
+    accepts: ProviderProtocol[],
+    options: { chainName?: string; freeOnly?: boolean },
+  ): UpstreamTarget[] {
+    const { ranked } = this.routing.engine.rankCandidates(promptText(body), options.chainName);
+    const usable = ranked.flatMap((step) => {
+      const provider = this.registry.get(step.providerId);
+      if (!provider || !accepts.includes(provider.protocol) || !this.isConfigured(provider)) return [];
+      if (options.freeOnly && provider.group !== "keyless" && provider.group !== "free") return [];
+      return [{ provider, model: step.model, skipped: step.skippedReason !== undefined }];
+    });
+    // Steps the engine advises against are used only when there is nothing else.
+    const preferred = usable.filter((t) => !t.skipped);
+    const targets = (preferred.length > 0 ? preferred : usable).map(({ provider, model }) => ({ provider, model }));
+    if (targets.length === 0) {
+      throw new ProxyError(
+        `No usable provider in the routing chain for "${requested}". Add a key for one of its providers or enable another step in Routing.`,
+        503,
+        "no_provider_available",
+      );
+    }
+    return targets;
+  }
+
+  /** The key to use next: not tried yet, not cooling down, then by the configured selection mode. */
+  private nextKey(providerId: string, keys: PoolKey[], tried: Set<string>): PoolKey | null {
+    const ready = keys.filter((k) => !tried.has(k.id) && !this.rotator.isCoolingDown(k.id));
+    if (ready.length === 0) return null;
+    const mode = this.routing.engine.getConfig().moreOptions.keySelection;
+    if (mode === "fill_first") return ready[0]; // keys arrive sorted by priority
+    if (mode === "round_robin") return this.rotator.pickNext(providerId, ready);
+    // auto: the lowest priority number wins, and keys that share it split traffic by weight.
+    const tier = ready.filter((k) => k.priority === ready[0].priority);
+    return this.rotator.pickNext(
+      providerId,
+      tier.flatMap((k) => Array<PoolKey>(k.weight).fill(k)),
+    );
+  }
+
+  /** Sends to one provider, moving to its next key when a key is rejected or rate limited. */
+  private async sendWithKeys(
+    provider: ProviderPreset,
+    send: (apiKey: string | null) => Promise<Response>,
+    maxCooldownMs: number,
+  ): Promise<Response> {
+    const keys: PoolKey[] = this.keyManager.getDecryptedProviderKeys(provider.id);
+    if (keys.length === 0) return send(null);
+
+    const tried = new Set<string>();
+    // When every key is cooling down, still try one: the upstream gives the real answer.
+    let key = this.nextKey(provider.id, keys, tried) ?? keys[0];
+    for (;;) {
+      tried.add(key.id);
+      const res = await send(key.apiKey);
+      if (!isKeyFailureStatus(res.status)) {
+        if (res.ok) this.rotator.clearCooldown(key.id);
+        return res;
+      }
+      const fallbackMs = res.status === 401 ? REJECTED_KEY_COOLDOWN_MS : DEFAULT_COOLDOWN_MS;
+      this.rotator.markCooldown(
+        key.id,
+        Math.min(parseRetryAfterMs(res.headers.get("retry-after"), fallbackMs), maxCooldownMs),
+      );
+      const next = this.nextKey(provider.id, keys, tried);
+      if (!next) return res;
+      void res.body?.cancel().catch(() => {});
+      key = next;
+    }
+  }
+
+  private async send(
+    targets: UpstreamTarget[],
+    request: (target: UpstreamTarget) => { path: string; payload: unknown },
+    signal?: AbortSignal,
+  ): Promise<UpstreamResult> {
+    const maxCooldownMs = this.routing.engine.getConfig().moreOptions.maxCooldownSeconds * 1000;
+    let attempts = 0;
+    let target = targets[0];
+    const { response } = await executeWithFailover(
+      targets.map((candidate) => ({
+        id: candidate.provider.id,
+        execute: async () => {
+          const { path, payload } = request(candidate);
+          const body = JSON.stringify(payload);
+          const res = await this.sendWithKeys(
+            candidate.provider,
+            (apiKey) => {
+              attempts += 1;
+              return this.fetchImpl(joinUrl(candidate.provider.baseUrl, path), {
+                method: "POST",
+                headers: this.buildHeaders(candidate.provider, apiKey),
+                body,
+                signal,
+              });
+            },
+            maxCooldownMs,
+          );
+          target = candidate; // the last response received is the one returned
+          return res;
+        },
+      })),
+      this.routing.breaker,
+      this.routing.scorer,
+      { signal, maxCooldownMs },
+    );
+    return { upstream: response, target, attempts };
   }
 
   private buildHeaders(provider: ProviderPreset, apiKey: string | null): Record<string, string> {
@@ -190,6 +348,9 @@ export class GatewayProxy {
       { id: "cinnabar/auto", object: "model", created: now, owned_by: "cinnabargate" },
       { id: "cinnabar/auto-free", object: "model", created: now, owned_by: "cinnabargate" },
     ];
+    for (const slug of Object.keys(this.routing.engine.getConfig().namedChains)) {
+      data.push({ id: `auto:${slug}`, object: "model", created: now, owned_by: "cinnabargate" });
+    }
     for (const p of this.registry.list()) {
       const hasKey = this.keyManager.getDecryptedProviderKeys(p.id).length > 0;
       if (!p.requiresKey || hasKey) {
@@ -235,16 +396,12 @@ export class GatewayProxy {
     signal?: AbortSignal,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "cinnabar/auto";
-    const target = this.resolveTarget(rawModel);
-    const url = joinUrl(target.provider.baseUrl, target.provider.chatPath);
-    const payload = { ...body, model: target.model };
-
-    const upstream = await this.fetchImpl(url, {
-      method: "POST",
-      headers: this.buildHeaders(target.provider, target.apiKey),
-      body: JSON.stringify(payload),
+    const result = await this.send(
+      this.resolveTargets(rawModel, body, ["openai"]),
+      (t) => ({ path: t.provider.chatPath, payload: { ...body, model: t.model } }),
       signal,
-    });
+    );
+    const { upstream } = result;
 
     if (body.stream && upstream.ok && upstream.body) {
       return new Response(upstream.body, {
@@ -252,7 +409,7 @@ export class GatewayProxy {
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
-          ...gatewayHeaders(target),
+          ...gatewayHeaders(result),
         },
       });
     }
@@ -262,7 +419,7 @@ export class GatewayProxy {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-        ...gatewayHeaders(target, parseJson(text)),
+        ...gatewayHeaders(result, parseJson(text)),
       },
     });
   }
@@ -272,23 +429,19 @@ export class GatewayProxy {
     signal?: AbortSignal,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "cinnabar/auto";
-    const target = this.resolveTarget(rawModel);
-    const chatPayload = responsesToChatRequest(body, target.model);
-    const url = joinUrl(target.provider.baseUrl, "/chat/completions");
-
-    const upstream = await this.fetchImpl(url, {
-      method: "POST",
-      headers: this.buildHeaders(target.provider, target.apiKey),
-      body: JSON.stringify(chatPayload),
+    const result = await this.send(
+      this.resolveTargets(rawModel, body, ["openai"]),
+      (t) => ({ path: "/chat/completions", payload: responsesToChatRequest(body, t.model) }),
       signal,
-    });
+    );
+    const { upstream } = result;
 
     if (!upstream.ok) {
       return new Response(await upstream.text(), {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          ...gatewayHeaders(target),
+          ...gatewayHeaders(result),
         },
       });
     }
@@ -299,7 +452,7 @@ export class GatewayProxy {
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
-          ...gatewayHeaders(target),
+          ...gatewayHeaders(result),
         },
       });
     }
@@ -309,7 +462,7 @@ export class GatewayProxy {
       status: 200,
       headers: {
         "Content-Type": "application/json",
-        ...gatewayHeaders(target, json),
+        ...gatewayHeaders(result, json),
       },
     });
   }
@@ -319,22 +472,19 @@ export class GatewayProxy {
     signal?: AbortSignal,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "openai/text-embedding-3-small";
-    const target = this.resolveTarget(rawModel);
-    const url = joinUrl(target.provider.baseUrl, "/embeddings");
-
-    const upstream = await this.fetchImpl(url, {
-      method: "POST",
-      headers: this.buildHeaders(target.provider, target.apiKey),
-      body: JSON.stringify({ ...body, model: target.model }),
+    const result = await this.send(
+      this.resolveTargets(rawModel, body, ["openai"]),
+      (t) => ({ path: "/embeddings", payload: { ...body, model: t.model } }),
       signal,
-    });
+    );
+    const { upstream } = result;
 
     const text = await upstream.text();
     return new Response(text, {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-        ...gatewayHeaders(target, parseJson(text)),
+        ...gatewayHeaders(result, parseJson(text)),
       },
     });
   }
@@ -344,43 +494,38 @@ export class GatewayProxy {
     signal?: AbortSignal,
   ): Promise<Response> {
     const rawModel = body.model || "cinnabar/auto";
-    const target = this.resolveTarget(rawModel);
+    // OpenAI-compatible providers get a translated request; Anthropic ones get it as is.
+    const result = await this.send(
+      this.resolveTargets(rawModel, body as unknown as Record<string, unknown>, ["anthropic", "openai"]),
+      (t) => ({
+        path: t.provider.chatPath,
+        payload:
+          t.provider.protocol === "anthropic"
+            ? { ...body, model: t.model }
+            : anthropicToOpenAIRequest(body, t.model),
+      }),
+      signal,
+    );
+    const { upstream, target } = result;
 
     if (target.provider.protocol === "anthropic") {
-      const url = joinUrl(target.provider.baseUrl, target.provider.chatPath);
-      const upstream = await this.fetchImpl(url, {
-        method: "POST",
-        headers: this.buildHeaders(target.provider, target.apiKey),
-        body: JSON.stringify({ ...body, model: target.model }),
-        signal,
-      });
       // Streams pass straight through; anything else is buffered so its usage can be read.
       const responseBody = body.stream && upstream.ok ? upstream.body : await upstream.text();
       return new Response(responseBody, {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          ...gatewayHeaders(target, typeof responseBody === "string" ? parseJson(responseBody) : undefined),
+          ...gatewayHeaders(result, typeof responseBody === "string" ? parseJson(responseBody) : undefined),
         },
       });
     }
-
-    // Translate Anthropic Messages -> OpenAI Chat Completions
-    const chatPayload = anthropicToOpenAIRequest(body, target.model);
-    const url = joinUrl(target.provider.baseUrl, target.provider.chatPath);
-    const upstream = await this.fetchImpl(url, {
-      method: "POST",
-      headers: this.buildHeaders(target.provider, target.apiKey),
-      body: JSON.stringify(chatPayload),
-      signal,
-    });
 
     if (!upstream.ok) {
       return new Response(await upstream.text(), {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          ...gatewayHeaders(target),
+          ...gatewayHeaders(result),
         },
       });
     }
@@ -390,7 +535,7 @@ export class GatewayProxy {
       status: 200,
       headers: {
         "Content-Type": "application/json",
-        ...gatewayHeaders(target, json),
+        ...gatewayHeaders(result, json),
       },
     });
   }

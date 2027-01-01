@@ -88,10 +88,14 @@ export function createApp(
     // Tests run in-memory.
     persistPath: process.env.VITEST ? undefined : path.join(config.dataDir, "vault.json"),
   });
-  const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl);
   const breaker = new CircuitBreaker();
   const scorer = new LiveScorer();
   const routingEngine = new RoutingEngine(registry, scorer);
+  const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl, {
+    breaker,
+    scorer,
+    engine: routingEngine,
+  });
   const logger =
     options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
   const agentConfigurator = options?.agentConfigurator ?? new AgentConfigurator();
@@ -178,6 +182,7 @@ export function createApp(
       model: c.res.headers.get("x-cinnabar-model") ?? "-",
       statusCode: c.res.status,
       latencyMs: Date.now() - start,
+      attempts: Number(c.res.headers.get("x-cinnabar-attempts")) || 1,
       inputTokens: tokens("x-cinnabar-input-tokens"),
       outputTokens: tokens("x-cinnabar-output-tokens"),
     });

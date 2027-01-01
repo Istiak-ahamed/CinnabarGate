@@ -26,7 +26,10 @@ export function createRoutingRouter(engine: RoutingEngine): Hono {
         400,
       );
     }
-    return c.json(engine.updateConfig(parsed.data));
+    // The schema fills in defaults for fields that were not sent. Applying those would,
+    // for example, delete every named chain when only the strategy changes.
+    const sent = Object.fromEntries(Object.entries(parsed.data).filter(([field]) => Object.hasOwn(raw, field)));
+    return c.json(engine.updateConfig(sent));
   });
 
   router.post("/chains/:slug", async (c) => {

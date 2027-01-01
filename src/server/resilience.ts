@@ -20,8 +20,13 @@ export interface ScoreSnapshot {
   score: number;
 }
 
+/** Statuses that say something about the key (rejected, out of credit, rate limited), not the request. */
+export function isKeyFailureStatus(status: number): boolean {
+  return status === 401 || status === 402 || status === 429;
+}
+
 export function shouldFailoverStatus(status: number): boolean {
-  return status === 402 || status === 408 || status === 429 || status >= 500;
+  return status === 401 || status === 402 || status === 408 || status === 429 || status >= 500;
 }
 
 export function parseRetryAfterMs(headerValue: string | null | undefined, fallbackMs: number): number {
@@ -206,17 +211,33 @@ export interface FailoverCandidate {
   execute: () => Promise<Response>;
 }
 
+export interface FailoverOptions {
+  signal?: AbortSignal;
+  maxCooldownMs?: number;
+}
+
+/**
+ * Tries candidates in order until one gives an answer worth returning. Nothing is
+ * read from a response body here, so a client never sees bytes from two upstreams.
+ *
+ * Candidates with an open circuit are skipped. If that would leave nothing to try,
+ * the first candidate is tried anyway: a cooldown picks a better option, it never
+ * turns a request away.
+ */
 export async function executeWithFailover(
   candidates: FailoverCandidate[],
   breaker: CircuitBreaker,
   scorer: LiveScorer,
+  options: FailoverOptions = {},
 ): Promise<{ response: Response; providerId: string; attempts: number }> {
-  let lastResponse: Response | null = null;
+  const maxCooldownMs = options.maxCooldownMs ?? Number.POSITIVE_INFINITY;
+  const allowed = candidates.filter((c) => breaker.canRequest(c.id));
+  const queue = allowed.length > 0 ? allowed : candidates.slice(0, 1);
+  let last: { response: Response; providerId: string } | null = null;
   let lastError: unknown = null;
   let attempts = 0;
 
-  for (const candidate of candidates) {
-    if (!breaker.canRequest(candidate.id)) continue;
+  for (const candidate of queue) {
     attempts += 1;
     const start = Date.now();
     try {
@@ -224,30 +245,32 @@ export async function executeWithFailover(
       const latency = Date.now() - start;
       if (!shouldFailoverStatus(res.status)) {
         breaker.recordSuccess(candidate.id);
-        scorer.record(candidate.id, res.ok, latency, res.status);
+        // Other 4xx answers are about the request, so they say nothing about the provider.
+        if (res.ok) scorer.record(candidate.id, true, latency, res.status);
+        void last?.response.body?.cancel().catch(() => {});
         return { response: res, providerId: candidate.id, attempts };
       }
 
-      const retryMs = parseRetryAfterMs(res.headers.get("retry-after"), 30_000);
+      const retryAfter = res.headers.get("retry-after");
       breaker.recordFailure(candidate.id, {
         error: `HTTP ${res.status}`,
-        cooldownMs: retryMs,
-        forceOpen: res.status === 429 || res.status === 402,
+        cooldownMs: Math.min(parseRetryAfterMs(retryAfter, 30_000), maxCooldownMs),
+        forceOpen: isKeyFailureStatus(res.status) || retryAfter !== null,
       });
       scorer.record(candidate.id, false, latency, res.status);
-      lastResponse = res;
+      void last?.response.body?.cancel().catch(() => {});
+      last = { response: res, providerId: candidate.id };
     } catch (err) {
-      const latency = Date.now() - start;
+      // The client hung up. That is not the provider's fault, and nobody is waiting for a retry.
+      if (options.signal?.aborted) throw err;
       breaker.recordFailure(candidate.id, {
         error: err instanceof Error ? err.message : "Network error",
       });
-      scorer.record(candidate.id, false, latency, null);
+      scorer.record(candidate.id, false, Date.now() - start, null);
       lastError = err;
     }
   }
 
-  if (lastResponse) {
-    return { response: lastResponse, providerId: candidates[candidates.length - 1]?.id ?? "unknown", attempts };
-  }
+  if (last) return { ...last, attempts };
   throw lastError instanceof Error ? lastError : new Error("All failover targets unavailable");
 }
