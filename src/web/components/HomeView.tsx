@@ -204,7 +204,7 @@ export function HomeView({
           <Bot className="h-5 w-5 shrink-0 text-[#E34234]" />
           <div>
             <div className="text-sm font-medium text-[#F3F1EE]">Setup Coding Agent</div>
-            <div className="text-[11px] text-[#8C8A87]">21 agents + .bak backup</div>
+            <div className="text-[11px] text-[#8C8A87]">25 agents + .bak backup</div>
           </div>
         </button>
 

@@ -24,7 +24,7 @@
       <rect x="568" y="80" width="180" height="56" rx="12"/><rect x="568" y="192" width="180" height="56" rx="12"/><rect x="568" y="304" width="180" height="56" rx="12"/>
       <rect x="1072" y="54" width="152" height="52" rx="12"/><rect x="1072" y="147" width="152" height="52" rx="12"/><rect x="1072" y="241" width="152" height="52" rx="12"/><rect x="1072" y="334" width="152" height="52" rx="12"/>
     </g>
-    <text x="658" y="115">21 coding agents</text><text x="658" y="227">SDK, CLI and curl</text><text x="658" y="339">Desktop app</text>
+    <text x="658" y="115">25 coding agents</text><text x="658" y="227">SDK, CLI and curl</text><text x="658" y="339">Desktop app</text>
     <text x="1148" y="87">Free tier</text><text x="1148" y="180">Paid</text><text x="1148" y="274">Local</text><text x="1148" y="367">Web search</text>
   </g>
 

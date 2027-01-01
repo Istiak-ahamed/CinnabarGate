@@ -42,7 +42,7 @@ export function buildOpenApiSpec(serverUrl = "http://127.0.0.1:4100"): Record<st
       },
       "/api/logs/metrics": { get: { summary: "Aggregate token, latency, and error metrics" } },
       "/api/logs/export": { get: { summary: "Export request logs as JSON" } },
-      "/api/agents": { get: { summary: "List 12 supported coding agents" } },
+      "/api/agents": { get: { summary: "List supported coding agents" } },
       "/api/agents/{id}/preview": { post: { summary: "Preview config diff before patching" } },
       "/api/agents/{id}/apply": { post: { summary: "Create .bak backup and apply patch" } },
       "/api/agents/{id}/restore": { post: { summary: "Restore config from .bak backup" } },
