@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AnthropicRequestBody } from "../../core/protocol.js";
+import type { AnthropicRequestBody } from "../../core/anthropicBridge.js";
 import { ProxyError, type GatewayProxy } from "../proxy.js";
 
 function handleProxyError(err: unknown) {
