@@ -7,6 +7,8 @@ import {
   type AnthropicRequestBody,
 } from "../core/protocol.js";
 import type { ProviderPreset, ProviderProtocol } from "../core/providers.js";
+import type { PublicClientKey } from "../core/keys.js";
+import { mayUseModel, mayUseProvider } from "./clientKeys.js";
 import type { KeyManager } from "./keyManager.js";
 import type { ProviderRegistry } from "./providers.js";
 import {
@@ -153,15 +155,34 @@ export class GatewayProxy {
     };
   }
 
-  authenticateVirtualKey(authHeader?: string | null, xApiKey?: string | null): void {
+  authenticateVirtualKey(authHeader?: string | null, xApiKey?: string | null): PublicClientKey | null {
     const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const candidate = bearer || xApiKey?.trim() || "";
-    if (!candidate.startsWith("cg-")) return;
+    if (!candidate.startsWith("cg-")) return null;
 
     const valid = this.keyManager.verifyClientKey(candidate);
     if (!valid) {
       throw new ProxyError("Invalid or revoked CinnabarGate virtual API key", 401, "invalid_api_key");
     }
+    return valid;
+  }
+
+  /** resolveTargets, limited to what the caller's virtual key may use. */
+  private targetsFor(
+    rawModel: string,
+    body: Record<string, unknown>,
+    accepts: ProviderProtocol[],
+    client: PublicClientKey | null,
+  ): UpstreamTarget[] {
+    const targets = this.resolveTargets(rawModel, body, accepts);
+    const permitted = targets.filter(
+      ({ provider, model }) =>
+        mayUseProvider(client, provider.id) && mayUseModel(client, rawModel.trim(), provider.id, model),
+    );
+    if (permitted.length === 0) {
+      throw new ProxyError(`This virtual key may not use "${rawModel}"`, 403, "model_not_allowed");
+    }
+    return permitted;
   }
 
   /**
@@ -338,7 +359,7 @@ export class GatewayProxy {
     return headers;
   }
 
-  listModels(): {
+  listModels(client: PublicClientKey | null = null): {
     object: "list";
     data: Array<Record<string, unknown>>;
     meta: { monthlyTokenBudget: ReturnType<ProviderRegistry["computeMonthlyTokenBudget"]> };
@@ -384,7 +405,12 @@ export class GatewayProxy {
     }
     return {
       object: "list",
-      data,
+      data: data.filter(({ id, owned_by }) => {
+        const [name, owner] = [String(id), String(owned_by)];
+        // Routing names have no single provider. Their steps are checked on each request.
+        if (owner === "cinnabargate") return !client?.allowedModels?.length || client.allowedModels.includes(name);
+        return mayUseProvider(client, owner) && mayUseModel(client, name, owner, name.slice(owner.length + 1));
+      }),
       meta: {
         monthlyTokenBudget: this.registry.computeMonthlyTokenBudget(this.keyManager),
       },
@@ -394,10 +420,11 @@ export class GatewayProxy {
   async forwardChatCompletions(
     body: Record<string, unknown>,
     signal?: AbortSignal,
+    client: PublicClientKey | null = null,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "cinnabar/auto";
     const result = await this.send(
-      this.resolveTargets(rawModel, body, ["openai"]),
+      this.targetsFor(rawModel, body, ["openai"], client),
       (t) => ({ path: t.provider.chatPath, payload: { ...body, model: t.model } }),
       signal,
     );
@@ -427,10 +454,11 @@ export class GatewayProxy {
   async forwardResponses(
     body: Record<string, unknown>,
     signal?: AbortSignal,
+    client: PublicClientKey | null = null,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "cinnabar/auto";
     const result = await this.send(
-      this.resolveTargets(rawModel, body, ["openai"]),
+      this.targetsFor(rawModel, body, ["openai"], client),
       (t) => ({ path: "/chat/completions", payload: responsesToChatRequest(body, t.model) }),
       signal,
     );
@@ -470,10 +498,11 @@ export class GatewayProxy {
   async forwardEmbeddings(
     body: Record<string, unknown>,
     signal?: AbortSignal,
+    client: PublicClientKey | null = null,
   ): Promise<Response> {
     const rawModel = typeof body.model === "string" ? body.model : "openai/text-embedding-3-small";
     const result = await this.send(
-      this.resolveTargets(rawModel, body, ["openai"]),
+      this.targetsFor(rawModel, body, ["openai"], client),
       (t) => ({ path: "/embeddings", payload: { ...body, model: t.model } }),
       signal,
     );
@@ -492,11 +521,12 @@ export class GatewayProxy {
   async forwardAnthropicMessages(
     body: AnthropicRequestBody,
     signal?: AbortSignal,
+    client: PublicClientKey | null = null,
   ): Promise<Response> {
     const rawModel = body.model || "cinnabar/auto";
     // OpenAI-compatible providers get a translated request; Anthropic ones get it as is.
     const result = await this.send(
-      this.resolveTargets(rawModel, body as unknown as Record<string, unknown>, ["anthropic", "openai"]),
+      this.targetsFor(rawModel, body as unknown as Record<string, unknown>, ["anthropic", "openai"], client),
       (t) => ({
         path: t.provider.chatPath,
         payload:

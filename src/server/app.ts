@@ -13,6 +13,7 @@ import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
+import { clientKeyGuard } from "./clientKeys.js";
 import { createLocalAccessPolicy, forbidden } from "./localAccess.js";
 import { ExactHashCache } from "./cache.js";
 import { createProvidersRouter } from "./routes/providers.js";
@@ -196,6 +197,7 @@ export function createApp(
   app.route("/api/agents", createAgentsRouter(agentConfigurator));
   app.route("/api/tools", createToolsRouter(cache));
   app.route("/api/settings", createSettingsRouter(config.dataDir, registry, options?.fetchImpl));
+  app.use("/v1/*", clientKeyGuard(proxy));
   app.route("/v1/search", createSearchRouter(registry, keyManager, options?.fetchImpl));
   app.route("/v1", createV1Router(proxy));
 
