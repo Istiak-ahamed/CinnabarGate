@@ -52,6 +52,22 @@ export interface PublicClientKey {
   lastUsedAt?: string;
 }
 
+/**
+ * Backup entries. These carry secrets (`apiKey`, `tokenHash`), so they only ever
+ * appear inside an encrypted export.
+ */
+export const ClientKeyBackupSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  prefix: z.string().min(1).max(80),
+  tokenHash: z.string().regex(/^[0-9a-f]{64}$/),
+  allowedProviders: z.array(z.string().min(1)).optional(),
+  allowedModels: z.array(z.string().min(1)).optional(),
+  rpmLimit: z.number().int().positive().optional(),
+  revoked: z.boolean().default(false),
+  createdAt: z.string().min(1),
+});
+export type ClientKeyBackup = z.infer<typeof ClientKeyBackupSchema>;
+
 const PROXY_PROTOCOLS = ["http://", "https://", "socks5://"];
 
 export const ProxyConfigSchema = z.object({

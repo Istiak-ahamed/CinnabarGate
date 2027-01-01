@@ -9,10 +9,12 @@ import {
   maskSecret,
 } from "../core/crypto.js";
 import {
+  ClientKeyBackupSchema,
   CreateClientKeyInputSchema,
   CreateProviderKeyInputSchema,
   PatchProviderKeyInputSchema,
   ProxyConfigSchema,
+  type ClientKeyBackup,
   type CreateClientKeyInput,
   type CreateProviderKeyInput,
   type PatchProviderKeyInput,
@@ -160,6 +162,49 @@ export class KeyManager {
     return deleted;
   }
 
+  /**
+   * Provider keys with their real secrets, for an encrypted backup. Includes disabled
+   * keys. `unreadable` counts keys the current master key can no longer decrypt.
+   */
+  exportProviderKeys(): { keys: CreateProviderKeyInput[]; unreadable: number } {
+    const keys: CreateProviderKeyInput[] = [];
+    let unreadable = 0;
+    for (const k of this.providerKeys.values()) {
+      try {
+        keys.push({
+          providerId: k.providerId,
+          label: k.label,
+          apiKey: decryptSecret(k.encryptedKey, this.masterKey),
+          enabled: k.enabled,
+          weight: k.weight,
+          priority: k.priority,
+          rpmLimit: k.rpmLimit,
+        });
+      } catch {
+        unreadable += 1;
+      }
+    }
+    return { keys, unreadable };
+  }
+
+  /**
+   * Re-encrypts backed-up keys under this install's master key. Entries without a
+   * usable secret, and keys already stored for that provider, are skipped.
+   */
+  importProviderKeys(entries: unknown[]): { restored: number; skipped: number } {
+    const identity = (k: CreateProviderKeyInput) => `${k.providerId}\n${k.apiKey}`;
+    const existing = new Set(this.exportProviderKeys().keys.map(identity));
+    let restored = 0;
+    for (const entry of entries) {
+      const parsed = CreateProviderKeyInputSchema.safeParse(entry);
+      if (!parsed.success || existing.has(identity(parsed.data))) continue;
+      this.addProviderKey(parsed.data);
+      existing.add(identity(parsed.data));
+      restored += 1;
+    }
+    return { restored, skipped: entries.length - restored };
+  }
+
   private toPublicProviderKey(item: StoredProviderKey): PublicProviderKey {
     return {
       id: item.id,
@@ -218,6 +263,26 @@ export class KeyManager {
     stored.revoked = true;
     this.saveToDisk();
     return true;
+  }
+
+  /** Client keys as token hashes, so agents keep working with the `cg-` token they already hold. */
+  exportClientKeys(): ClientKeyBackup[] {
+    return [...this.clientKeys.values()].map(({ id: _id, lastUsedAt: _lastUsedAt, ...rest }) => rest);
+  }
+
+  importClientKeys(entries: unknown[]): { restored: number; skipped: number } {
+    const existing = new Set([...this.clientKeys.values()].map((k) => k.tokenHash));
+    let restored = 0;
+    for (const entry of entries) {
+      const parsed = ClientKeyBackupSchema.safeParse(entry);
+      if (!parsed.success || existing.has(parsed.data.tokenHash)) continue;
+      const id = `ck_${crypto.randomUUID().slice(0, 12)}`;
+      this.clientKeys.set(id, { id, ...parsed.data });
+      existing.add(parsed.data.tokenHash);
+      restored += 1;
+    }
+    if (restored > 0) this.saveToDisk();
+    return { restored, skipped: entries.length - restored };
   }
 
   private toPublicClientKey(item: StoredClientKey): PublicClientKey {
