@@ -13,7 +13,6 @@ import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
-import { clientKeyGuard } from "./clientKeys.js";
 import { createLocalAccessPolicy, forbidden } from "./localAccess.js";
 import { ExactHashCache } from "./cache.js";
 import { createProvidersRouter } from "./routes/providers.js";
@@ -26,6 +25,7 @@ import { createAgentsRouter } from "./routes/agents.js";
 import { createToolsRouter } from "./routes/tools.js";
 import { createSearchRouter } from "./routes/search.js";
 import { createSettingsRouter } from "./routes/settings.js";
+import { clientKeyGuard } from "./clientKeys.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
