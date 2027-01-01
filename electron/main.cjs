@@ -14,6 +14,7 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
+const { guardNavigation } = require("./navigation.cjs");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = process.env.PORT || "4100";
@@ -280,6 +281,8 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+
+  guardNavigation(mainWindow.webContents, GATEWAY_URL, (url) => shell.openExternal(url));
 
   mainWindow.on("maximize", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
