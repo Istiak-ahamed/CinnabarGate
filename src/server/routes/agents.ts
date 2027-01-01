@@ -32,8 +32,15 @@ export function createAgentsRouter(configurator: AgentConfigurator): Hono {
     }
     try {
       return c.json(configurator.previewPatch(c.req.param("id"), parsed.data));
-    } catch {
-      return c.json({ error: { message: "Agent not found", type: "not_found" } }, 404);
+    } catch (err) {
+      if (!configurator.getSpec(c.req.param("id"))) {
+        return c.json({ error: { message: "Agent not found", type: "not_found" } }, 404);
+      }
+      // For example a config file that is not valid JSON: say so instead of hiding it.
+      return c.json(
+        { error: { message: err instanceof Error ? err.message : "Preview failed", type: "invalid_config" } },
+        422,
+      );
     }
   });
 
