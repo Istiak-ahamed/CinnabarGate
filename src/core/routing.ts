@@ -50,7 +50,7 @@ export const RoutingConfigSchema = z.object({
     { providerId: "pollinations", model: "openai-fast", enabled: true },
     { providerId: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", enabled: true },
     { providerId: "groq", model: "llama-3.3-70b-versatile", enabled: true },
-    { providerId: "openai", model: "gpt-4o-mini", enabled: true },
+    { providerId: "openai", model: "gpt-6-luna", enabled: true },
   ]),
   namedChains: z.record(z.string(), z.array(FallbackStepSchema)).default({
     default: [
