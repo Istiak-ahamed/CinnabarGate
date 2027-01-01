@@ -1,6 +1,12 @@
-import { Hono } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { decryptSecret, encryptSecret } from "../../core/crypto.js";
+import {
+  decryptBackup,
+  encryptBackup,
+  isEncryptedBackup,
+  MIN_BACKUP_PASSPHRASE_LENGTH,
+} from "../../core/crypto.js";
 import { parseKeyImportText } from "../../core/importer.js";
 import {
   CreateClientKeyInputSchema,
@@ -28,10 +34,31 @@ const VaultImportSchema = z.object({
   payload: z.string().min(1),
   passphrase: z.string().optional(),
 });
+const VaultWrapperSchema = z.object({ encrypted: z.boolean(), data: z.string() });
+const VaultContentSchema = z.object({
+  providerKeys: z.array(z.unknown()).default([]),
+  clientKeys: z.array(z.unknown()).default([]),
+  proxy: ProxyConfigSchema.partial().optional(),
+});
 const BulkToggleProxySchema = z.object({
   providerIds: z.array(z.string().min(1)),
   enabled: z.boolean(),
 });
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the TCP peer is this machine. In-process callers (tests) have no socket. */
+function isLocalPeer(c: Context): boolean {
+  if (!(c.env as { incoming?: unknown } | undefined)?.incoming) return true;
+  const address = getConnInfo(c).remote.address ?? "";
+  return address === "::1" || /^(::ffff:)?127\./.test(address);
+}
 
 export function createKeysRouter(keyManager: KeyManager): Hono {
   const router = new Hono();
@@ -115,30 +142,56 @@ export function createKeysRouter(keyManager: KeyManager): Hono {
     if (!parsed.success) {
       return c.json({ error: { message: "Invalid export options", type: "validation_error" } }, 400);
     }
-    const plain = {
+    const vault = {
       format: "cinnabargate-vault",
-      version: "1.1.0",
+      version: "1.2.0",
       exportedAt: new Date().toISOString(),
-      providerKeys: keyManager.listProviderKeys(),
-      clientKeys: keyManager.listClientKeys(),
       proxy: keyManager.getProxyConfig(),
     };
-    const json = JSON.stringify(plain, null, 2);
-    if (parsed.data.encrypt) {
-      const passphrase = parsed.data.passphrase?.trim();
-      if (!passphrase || passphrase.length < 4) {
-        return c.json(
-          { error: { message: "Passphrase (4+ chars) required for encrypted export", type: "validation_error" } },
-          400,
-        );
-      }
+
+    if (!parsed.data.encrypt) {
+      // Never write real secrets to a plain file: this export stays masked.
+      const data = JSON.stringify(
+        { ...vault, providerKeys: keyManager.listProviderKeys(), clientKeys: keyManager.listClientKeys() },
+        null,
+        2,
+      );
       return c.json({
-        encrypted: true,
-        algorithm: "aes-256-gcm",
-        data: encryptSecret(json, passphrase),
+        encrypted: false,
+        warning: "Plain export contains masked keys only and cannot restore them. Use an encrypted export for backups.",
+        data,
       });
     }
-    return c.json({ encrypted: false, warning: "Plain unencrypted JSON export", data: json });
+
+    // An encrypted export carries real upstream keys, and the caller picks the passphrase.
+    // In LAN mode that must not be available to other devices on the network.
+    if (!isLocalPeer(c)) {
+      return c.json(
+        { error: { message: "Encrypted vault export is only available from this machine", type: "forbidden" } },
+        403,
+      );
+    }
+    const passphrase = parsed.data.passphrase?.trim() ?? "";
+    if (passphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
+      return c.json(
+        {
+          error: {
+            message: `Passphrase (${MIN_BACKUP_PASSPHRASE_LENGTH}+ chars) required for encrypted export`,
+            type: "validation_error",
+          },
+        },
+        400,
+      );
+    }
+    const { keys, unreadable } = keyManager.exportProviderKeys();
+    const clientKeys = keyManager.exportClientKeys();
+    return c.json({
+      encrypted: true,
+      algorithm: "aes-256-gcm",
+      kdf: "scrypt",
+      counts: { providerKeys: keys.length, unreadableProviderKeys: unreadable, clientKeys: clientKeys.length },
+      data: await encryptBackup(JSON.stringify({ ...vault, providerKeys: keys, clientKeys }), passphrase),
+    });
   });
 
   router.post("/vault/import", async (c) => {
@@ -147,54 +200,43 @@ export function createKeysRouter(keyManager: KeyManager): Hono {
     if (!parsed.success) {
       return c.json({ error: { message: "payload string required", type: "validation_error" } }, 400);
     }
-    try {
-      let content = parsed.data.payload.trim();
-      let encrypted = false;
-      try {
-        const wrapper = JSON.parse(content) as { encrypted?: boolean; data?: string };
-        if (wrapper.encrypted && typeof wrapper.data === "string") {
-          encrypted = true;
-          if (!parsed.data.passphrase) {
-            return c.json({ error: { message: "Passphrase required for encrypted vault", type: "validation_error" } }, 400);
-          }
-          content = decryptSecret(wrapper.data, parsed.data.passphrase);
-        } else if (wrapper.encrypted === false && typeof wrapper.data === "string") {
-          content = wrapper.data;
-        }
-      } catch {
-        // Might be raw encrypted string or plain JSON
-        if (content.split(".").length === 3 && !content.startsWith("{")) {
-          encrypted = true;
-          if (!parsed.data.passphrase) {
-            return c.json({ error: { message: "Passphrase required", type: "validation_error" } }, 400);
-          }
-          content = decryptSecret(content, parsed.data.passphrase);
-        }
-      }
 
-      const decoded = JSON.parse(content) as {
-        providerKeys?: unknown[];
-        clientKeys?: unknown[];
-        proxy?: Partial<Record<string, unknown>>;
-      };
-      if (decoded.proxy) {
-        keyManager.updateProxyConfig(decoded.proxy);
+    // Accepts the exported wrapper, the bare encrypted string, or plain vault JSON.
+    const payload = parsed.data.payload.trim();
+    const wrapper = VaultWrapperSchema.safeParse(parseJson(payload));
+    let content = wrapper.success ? wrapper.data.data : payload;
+    const encrypted = wrapper.success ? wrapper.data.encrypted : isEncryptedBackup(payload);
+
+    if (encrypted) {
+      if (!parsed.data.passphrase) {
+        return c.json({ error: { message: "Passphrase required for encrypted vault", type: "validation_error" } }, 400);
       }
-      return c.json({
-        ok: true,
-        encrypted,
-        counts: {
-          providerKeys: decoded.providerKeys?.length ?? 0,
-          clientKeys: decoded.clientKeys?.length ?? 0,
-          proxyImported: Boolean(decoded.proxy),
-        },
-      });
-    } catch (err) {
-      return c.json(
-        { error: { message: err instanceof Error ? err.message : "Vault decrypt/parse failed", type: "invalid_vault" } },
-        400,
-      );
+      try {
+        content = await decryptBackup(content, parsed.data.passphrase);
+      } catch {
+        return c.json({ error: { message: "Wrong passphrase or damaged backup", type: "invalid_vault" } }, 400);
+      }
     }
+
+    // Validate everything before changing anything.
+    const vault = VaultContentSchema.safeParse(parseJson(content));
+    if (!vault.success) {
+      return c.json({ error: { message: "Not a valid CinnabarGate vault", type: "invalid_vault" } }, 400);
+    }
+    const providerKeys = keyManager.importProviderKeys(vault.data.providerKeys);
+    const clientKeys = keyManager.importClientKeys(vault.data.clientKeys);
+    if (vault.data.proxy) keyManager.updateProxyConfig(vault.data.proxy);
+    return c.json({
+      ok: true,
+      encrypted,
+      counts: {
+        providerKeys: providerKeys.restored,
+        clientKeys: clientKeys.restored,
+        skippedProviderKeys: providerKeys.skipped,
+        skippedClientKeys: clientKeys.skipped,
+        proxyImported: Boolean(vault.data.proxy),
+      },
+    });
   });
 
   // Client virtual keys

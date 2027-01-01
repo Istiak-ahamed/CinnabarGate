@@ -74,7 +74,7 @@ export function KeysView({ onOpenAddKey, onToast }: KeysViewProps) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ encrypt: encryptVault, passphrase }),
     });
-    const data = (await res.json()) as { error?: { message: string }; data?: string; encrypted?: boolean };
+    const data = (await res.json()) as { error?: { message: string }; data?: string; encrypted?: boolean; counts?: { unreadableProviderKeys: number } };
     if (!res.ok) {
       setStatusMsg(data.error?.message ?? "Export failed");
       return;
@@ -86,7 +86,11 @@ export function KeysView({ onOpenAddKey, onToast }: KeysViewProps) {
     a.download = data.encrypted ? "cinnabargate-vault.encrypted.json" : "cinnabargate-vault.plain.json";
     a.click();
     URL.revokeObjectURL(url);
-    onToast?.("Vault backup exported", "ok");
+    const unreadable = data.counts?.unreadableProviderKeys ?? 0;
+    if (unreadable > 0) {
+      setStatusMsg(`${unreadable} provider key(s) could not be decrypted and are not in this backup.`);
+    }
+    onToast?.("Vault backup exported", unreadable > 0 ? "warn" : "ok");
   }
 
   async function importVault() {
@@ -96,13 +100,15 @@ export function KeysView({ onOpenAddKey, onToast }: KeysViewProps) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ payload: importPayload, passphrase }),
     });
-    const data = (await res.json()) as { ok?: boolean; error?: { message: string }; counts?: { providerKeys: number; clientKeys: number } };
+    const data = (await res.json()) as { ok?: boolean; error?: { message: string }; counts?: { providerKeys: number; clientKeys: number; skippedProviderKeys: number; skippedClientKeys: number } };
     if (!res.ok) {
       setStatusMsg(data.error?.message ?? "Import failed");
       return;
     }
+    const skipped = (data.counts?.skippedProviderKeys ?? 0) + (data.counts?.skippedClientKeys ?? 0);
     setStatusMsg(
-      `Vault verified: ${data.counts?.providerKeys ?? 0} provider keys, ${data.counts?.clientKeys ?? 0} client keys.`,
+      `Restored ${data.counts?.providerKeys ?? 0} provider keys and ${data.counts?.clientKeys ?? 0} client keys.` +
+        (skipped > 0 ? ` Skipped ${skipped} already stored or without key material.` : ""),
     );
     setImportPayload("");
     onToast?.("Vault backup imported", "ok");
@@ -217,7 +223,7 @@ export function KeysView({ onOpenAddKey, onToast }: KeysViewProps) {
           </label>
           <input
             type="password"
-            placeholder="Passphrase (4+ chars)"
+            placeholder="Passphrase (12+ chars)"
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             className="rounded border border-[#2A2A32] bg-[#0B0B0D] px-3 py-1.5 text-[#F3F1EE]"
@@ -232,7 +238,7 @@ export function KeysView({ onOpenAddKey, onToast }: KeysViewProps) {
         </div>
         {!encryptVault && (
           <div className="mt-2 rounded border border-[#D99A2B]/50 bg-[#D99A2B]/10 px-3 py-1.5 text-[#D99A2B]">
-            Warning: Unencrypted export writes plain JSON without password protection.
+            Warning: Unencrypted export contains masked keys only and cannot be used to restore them.
           </div>
         )}
         <div className="mt-3 flex gap-2">
