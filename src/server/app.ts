@@ -167,16 +167,19 @@ export function createApp(
   app.use("/v1/*", async (c, next) => {
     const start = Date.now();
     await next();
+    // GatewayProxy reports model and usage through these headers. Streaming responses
+    // carry usage in the SSE body, after headers are sent, so their tokens log as 0.
+    const tokens = (name: string) => Number(c.res.headers.get(name)) || 0;
     logger.log({
       timestamp: new Date().toISOString(),
       method: c.req.method,
       path: c.req.path,
       providerId: c.res.headers.get("x-cinnabar-provider") ?? "gateway",
-      model: "-",
+      model: c.res.headers.get("x-cinnabar-model") ?? "-",
       statusCode: c.res.status,
       latencyMs: Date.now() - start,
-      inputTokens: 0,
-      outputTokens: 0,
+      inputTokens: tokens("x-cinnabar-input-tokens"),
+      outputTokens: tokens("x-cinnabar-output-tokens"),
     });
   });
 

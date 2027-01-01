@@ -16,6 +16,58 @@ function joinUrl(baseUrl: string, subPath: string): string {
   return `${base}${suffix}`;
 }
 
+interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+function tokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+/** Reads `usage` from an OpenAI- or Anthropic-shaped body. Null when the upstream reported none. */
+export function extractUsage(body: unknown): TokenUsage | null {
+  const usage = (body as { usage?: unknown } | null)?.usage;
+  if (!usage || typeof usage !== "object") return null;
+  const u = usage as Record<string, unknown>;
+  return {
+    // OpenAI's prompt_tokens already includes cached tokens; Anthropic reports them separately.
+    inputTokens:
+      u.prompt_tokens !== undefined
+        ? tokenCount(u.prompt_tokens)
+        : tokenCount(u.input_tokens) +
+          tokenCount(u.cache_creation_input_tokens) +
+          tokenCount(u.cache_read_input_tokens),
+    outputTokens: tokenCount(u.completion_tokens ?? u.output_tokens),
+  };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Headers the /v1/* request logger reads. Token headers are sent only when the
+ * upstream reported usage.
+ */
+function gatewayHeaders(target: UpstreamTarget, body?: unknown): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-Cinnabar-Provider": target.provider.id,
+    // The model name is client input, and a non-ASCII header value would throw.
+    "X-Cinnabar-Model": target.model.replace(/[^\x20-\x7e]/g, "?").slice(0, 200),
+  };
+  const usage = extractUsage(body);
+  if (usage) {
+    headers["X-Cinnabar-Input-Tokens"] = String(usage.inputTokens);
+    headers["X-Cinnabar-Output-Tokens"] = String(usage.outputTokens);
+  }
+  return headers;
+}
+
 export interface UpstreamTarget {
   provider: ProviderPreset;
   model: string;
@@ -200,7 +252,7 @@ export class GatewayProxy {
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
-          "X-Cinnabar-Provider": target.provider.id,
+          ...gatewayHeaders(target),
         },
       });
     }
@@ -210,7 +262,7 @@ export class GatewayProxy {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-        "X-Cinnabar-Provider": target.provider.id,
+        ...gatewayHeaders(target, parseJson(text)),
       },
     });
   }
@@ -236,7 +288,7 @@ export class GatewayProxy {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          "X-Cinnabar-Provider": target.provider.id,
+          ...gatewayHeaders(target),
         },
       });
     }
@@ -247,7 +299,7 @@ export class GatewayProxy {
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache",
-          "X-Cinnabar-Provider": target.provider.id,
+          ...gatewayHeaders(target),
         },
       });
     }
@@ -257,7 +309,7 @@ export class GatewayProxy {
       status: 200,
       headers: {
         "Content-Type": "application/json",
-        "X-Cinnabar-Provider": target.provider.id,
+        ...gatewayHeaders(target, json),
       },
     });
   }
@@ -277,11 +329,12 @@ export class GatewayProxy {
       signal,
     });
 
-    return new Response(await upstream.text(), {
+    const text = await upstream.text();
+    return new Response(text, {
       status: upstream.status,
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-        "X-Cinnabar-Provider": target.provider.id,
+        ...gatewayHeaders(target, parseJson(text)),
       },
     });
   }
@@ -301,11 +354,13 @@ export class GatewayProxy {
         body: JSON.stringify({ ...body, model: target.model }),
         signal,
       });
-      return new Response(upstream.body, {
+      // Streams pass straight through; anything else is buffered so its usage can be read.
+      const responseBody = body.stream && upstream.ok ? upstream.body : await upstream.text();
+      return new Response(responseBody, {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          "X-Cinnabar-Provider": target.provider.id,
+          ...gatewayHeaders(target, typeof responseBody === "string" ? parseJson(responseBody) : undefined),
         },
       });
     }
@@ -325,7 +380,7 @@ export class GatewayProxy {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
-          "X-Cinnabar-Provider": target.provider.id,
+          ...gatewayHeaders(target),
         },
       });
     }
@@ -335,7 +390,7 @@ export class GatewayProxy {
       status: 200,
       headers: {
         "Content-Type": "application/json",
-        "X-Cinnabar-Provider": target.provider.id,
+        ...gatewayHeaders(target, json),
       },
     });
   }

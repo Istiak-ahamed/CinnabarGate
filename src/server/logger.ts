@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { estimateSavingsUsd } from "../core/pricing.js";
+import { PROVIDER_PRESETS } from "../core/providers.js";
+
+const PROVIDER_GROUPS = new Map(PROVIDER_PRESETS.map((p) => [p.id, p.group]));
 
 export interface RequestLogEntry {
   id?: number;
@@ -278,8 +281,9 @@ export class RequestLogger {
       totalInputTokens += inTok;
       totalOutputTokens += outTok;
 
+      // Paid and unknown providers cost the user money, so they never count as savings.
       const savings = estimateSavingsUsd(
-        pid === "pollinations" || pid === "aihorde" ? "keyless" : "free",
+        PROVIDER_GROUPS.get(pid) ?? "custom",
         model,
         inTok,
         outTok,
