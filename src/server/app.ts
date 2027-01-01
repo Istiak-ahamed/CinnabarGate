@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Hono } from "hono";
+import { Hono, type Context, type Next } from "hono";
 import { cors } from "hono/cors";
 import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
 import { buildOpenApiSpec } from "../core/openapi.js";
@@ -12,6 +12,7 @@ import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
+import { createLocalAccessPolicy, forbidden } from "./localAccess.js";
 import { ExactHashCache } from "./cache.js";
 import { createProvidersRouter } from "./routes/providers.js";
 import { createKeysRouter } from "./routes/keys.js";
@@ -46,6 +47,7 @@ export function createApp(
     registry?: ProviderRegistry;
     keyManager?: KeyManager;
     logger?: RequestLogger;
+    agentConfigurator?: AgentConfigurator;
     fetchImpl?: typeof fetch;
   },
 ): Hono {
@@ -61,59 +63,28 @@ export function createApp(
   const routingEngine = new RoutingEngine(registry, scorer);
   const logger =
     options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
-  const agentConfigurator = new AgentConfigurator();
+  const agentConfigurator = options?.agentConfigurator ?? new AgentConfigurator();
   const cache = new ExactHashCache();
 
-  // --- Local-access guard (DNS-rebinding + drive-by defense) ---------------
-  // The gateway binds to loopback, but a browser page or a rebinding attack can
-  // still reach it. We require the Host header to name a loopback authority, and
-  // we reject cross-site browser requests, on every state-changing surface.
-  const allowedHostnames = new Set([
-    "127.0.0.1",
-    "localhost",
-    "[::1]",
-    "::1",
-    config.host.toLowerCase(),
-  ]);
-
-  function hostnameOf(hostHeader: string): string {
-    const h = hostHeader.trim().toLowerCase();
-    if (h.startsWith("[")) {
-      const end = h.indexOf("]");
-      return end > 0 ? h.slice(0, end + 1) : h;
+  // Runs before every route (including /health and /openapi.json) and before cors().
+  const localAccess = createLocalAccessPolicy(config);
+  app.use("*", async (c, next) => {
+    if (!localAccess.isHostAllowed(c.req.header("host"))) {
+      return forbidden(c, "Host not allowed");
     }
-    const colon = h.lastIndexOf(":");
-    return colon > 0 ? h.slice(0, colon) : h;
-  }
-
-  function localAccessGuard(c: Parameters<Parameters<Hono["use"]>[1]>[0]): Response | null {
-    // A present Host header must name a loopback authority (DNS-rebinding defense).
-    // A browser always sends Host, so a rebinding page resolving to 127.0.0.1 is
-    // still caught. An absent Host (in-process/test clients) is not a browser
-    // cross-origin vector, so it is allowed.
-    const host = c.req.header("host");
-    if (host && !allowedHostnames.has(hostnameOf(host))) {
-      return c.json({ error: { message: "Host not allowed", type: "forbidden" } }, 403);
-    }
-    // Sec-Fetch-Site is set by every modern browser. A non-browser client
-    // (CLI, SDK, curl) omits it, so those are unaffected.
-    const site = c.req.header("sec-fetch-site");
-    if (site !== undefined && site !== "same-origin" && site !== "none") {
-      return c.json({ error: { message: "Cross-site request blocked", type: "forbidden" } }, 403);
-    }
-    return null;
-  }
-
-  app.use("/api/*", async (c, next) => {
-    const blocked = localAccessGuard(c);
-    if (blocked) return blocked;
     await next();
   });
-  app.use("/v1/*", async (c, next) => {
-    const blocked = localAccessGuard(c);
-    if (blocked) return blocked;
+  const requireTrustedOrigin = async (c: Context, next: Next) => {
+    const allowed = localAccess.isBrowserOriginAllowed({
+      origin: c.req.header("origin"),
+      host: c.req.header("host"),
+      secFetchSite: c.req.header("sec-fetch-site"),
+    });
+    if (!allowed) return forbidden(c, "Cross-site request blocked");
     await next();
-  });
+  };
+  app.use("/api/*", requireTrustedOrigin);
+  app.use("/v1/*", requireTrustedOrigin);
 
   app.use(
     "/api/*",
