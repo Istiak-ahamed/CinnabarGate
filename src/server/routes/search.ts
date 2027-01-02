@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { clientKeyOf, mayUseProvider } from "../clientKeys.js";
 import type { KeyManager } from "../keyManager.js";
 import type { ProviderRegistry } from "../providers.js";
 
@@ -23,7 +24,11 @@ export function createSearchRouter(
       return c.json({ error: { message: "query string required", type: "validation_error" } }, 400);
     }
 
-    const searchProviders = registry.list().filter((p) => p.group === "search");
+    const client = clientKeyOf(c);
+    const searchProviders = registry.list().filter((p) => p.group === "search" && mayUseProvider(client, p.id));
+    if (searchProviders.length === 0) {
+      return c.json({ error: { message: "This virtual key may not use web search", type: "provider_not_allowed" } }, 403);
+    }
     const chosen = parsed.data.provider
       ? searchProviders.find((p) => p.id === parsed.data.provider)
       : searchProviders.find((p) => keyManager.getDecryptedProviderKeys(p.id).length > 0);

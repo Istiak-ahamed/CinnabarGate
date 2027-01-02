@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AnthropicRequestBody } from "../../core/protocol.js";
+import { clientKeyOf } from "../clientKeys.js";
 import { ProxyError, type GatewayProxy } from "../proxy.js";
 
 function handleProxyError(err: unknown) {
@@ -23,22 +24,12 @@ function handleProxyError(err: unknown) {
 export function createV1Router(proxy: GatewayProxy): Hono {
   const router = new Hono();
 
-  router.use("*", async (c, next) => {
-    try {
-      proxy.authenticateVirtualKey(c.req.header("authorization"), c.req.header("x-api-key"));
-    } catch (err) {
-      const mapped = handleProxyError(err);
-      return c.json(mapped.body, mapped.status);
-    }
-    await next();
-  });
-
-  router.get("/models", (c) => c.json(proxy.listModels()));
+  router.get("/models", (c) => c.json(proxy.listModels(clientKeyOf(c))));
 
   router.post("/chat/completions", async (c) => {
     try {
       const body = (await c.req.json()) as Record<string, unknown>;
-      return await proxy.forwardChatCompletions(body, c.req.raw.signal);
+      return await proxy.forwardChatCompletions(body, c.req.raw.signal, clientKeyOf(c));
     } catch (err) {
       const mapped = handleProxyError(err);
       return c.json(mapped.body, mapped.status);
@@ -48,7 +39,7 @@ export function createV1Router(proxy: GatewayProxy): Hono {
   router.post("/responses", async (c) => {
     try {
       const body = (await c.req.json()) as Record<string, unknown>;
-      return await proxy.forwardResponses(body, c.req.raw.signal);
+      return await proxy.forwardResponses(body, c.req.raw.signal, clientKeyOf(c));
     } catch (err) {
       const mapped = handleProxyError(err);
       return c.json(mapped.body, mapped.status);
@@ -58,7 +49,7 @@ export function createV1Router(proxy: GatewayProxy): Hono {
   router.post("/embeddings", async (c) => {
     try {
       const body = (await c.req.json()) as Record<string, unknown>;
-      return await proxy.forwardEmbeddings(body, c.req.raw.signal);
+      return await proxy.forwardEmbeddings(body, c.req.raw.signal, clientKeyOf(c));
     } catch (err) {
       const mapped = handleProxyError(err);
       return c.json(mapped.body, mapped.status);
@@ -68,7 +59,7 @@ export function createV1Router(proxy: GatewayProxy): Hono {
   router.post("/messages", async (c) => {
     try {
       const body = (await c.req.json()) as AnthropicRequestBody;
-      return await proxy.forwardAnthropicMessages(body, c.req.raw.signal);
+      return await proxy.forwardAnthropicMessages(body, c.req.raw.signal, clientKeyOf(c));
     } catch (err) {
       const mapped = handleProxyError(err);
       return c.json(mapped.body, mapped.status);

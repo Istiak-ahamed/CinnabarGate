@@ -20,6 +20,7 @@ import { createKeysRouter } from "./routes/keys.js";
 import { createV1Router } from "./routes/v1.js";
 import { createResilienceRouter } from "./routes/health.js";
 import { createRoutingRouter } from "./routes/routing.js";
+import { clientKeyGuard } from "./clientKeys.js";
 import { createLogsRouter } from "./routes/logs.js";
 import { createAgentsRouter } from "./routes/agents.js";
 import { createToolsRouter } from "./routes/tools.js";
@@ -192,6 +193,7 @@ export function createApp(
   app.route("/api/keys", createKeysRouter(keyManager));
   app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/api/routing", createRoutingRouter(routingEngine));
+  app.use("/v1/*", clientKeyGuard(proxy));
   app.route("/api/logs", createLogsRouter(logger));
   app.route("/api/agents", createAgentsRouter(agentConfigurator));
   app.route("/api/tools", createToolsRouter(cache));
