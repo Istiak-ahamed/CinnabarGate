@@ -190,7 +190,7 @@ export function createApp(
   });
 
   app.route("/api/providers", createProvidersRouter(registry, options?.fetchImpl, keyManager));
-  app.route("/api/keys", createKeysRouter(keyManager));
+  app.route("/api/keys", createKeysRouter(keyManager, { allowRemoteExport: config.allowRemoteVaultExport }));
   app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/api/routing", createRoutingRouter(routingEngine));
   app.use("/v1/*", clientKeyGuard(proxy));

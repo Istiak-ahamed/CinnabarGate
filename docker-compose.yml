@@ -17,6 +17,9 @@ services:
       CINNABAR_MASTER_KEY: "${CINNABAR_MASTER_KEY:-}"
       # Optional: declare a custom UI/reverse-proxy origin
       CORS_ORIGIN: "${CORS_ORIGIN:-http://127.0.0.1:4100}"
+      # Set to "true" to export an encrypted vault backup from the dashboard.
+      # Keep it off if you publish the port beyond 127.0.0.1: exports contain your real keys.
+      ALLOW_REMOTE_VAULT_EXPORT: "${ALLOW_REMOTE_VAULT_EXPORT:-false}"
     volumes:
       - cinnabargate_data:/app/data
 

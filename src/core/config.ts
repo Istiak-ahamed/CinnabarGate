@@ -16,6 +16,8 @@ export const ConfigSchema = z.object({
   webDistDir: z.string().optional(),
   corsOrigin: z.string().min(1).default(`http://${DEFAULT_HOST}:${DEFAULT_PORT}`),
   masterKey: z.string().optional().default(""),
+  /** Lets devices other than this machine request an encrypted vault export, which contains real keys. */
+  allowRemoteVaultExport: z.boolean().default(false),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
@@ -30,5 +32,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webDistDir: env.WEB_DIST_DIR || undefined,
     corsOrigin: env.CORS_ORIGIN ?? `http://${env.HOST ?? DEFAULT_HOST}:${env.PORT ?? DEFAULT_PORT}`,
     masterKey: env.CINNABAR_MASTER_KEY ?? "",
+    allowRemoteVaultExport: env.ALLOW_REMOTE_VAULT_EXPORT?.trim().toLowerCase() === "true",
   });
 }
