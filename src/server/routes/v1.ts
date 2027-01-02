@@ -6,7 +6,7 @@ import { ProxyError, type GatewayProxy } from "../proxy.js";
 function handleProxyError(err: unknown) {
   if (err instanceof ProxyError) {
     return {
-      status: err.statusCode as 400 | 401 | 404 | 500 | 502 | 503,
+      status: err.statusCode as 400 | 401 | 403 | 404 | 429 | 500 | 502 | 503 | 504,
       body: { error: { message: err.message, type: err.errorType } },
     };
   }

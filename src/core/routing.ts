@@ -40,6 +40,8 @@ export const MoreRoutingOptionsSchema = z.object({
   peakHoursAdjustment: z.boolean().default(false),
   minReliabilityFloor: z.number().min(0).max(100).default(0),
   attributeRateLimitToProvider: z.boolean().default(true),
+  /** Optional per-attempt upstream first-byte timeout in seconds (0 disables; unset uses UPSTREAM_TIMEOUT_MS). */
+  timeoutSeconds: z.number().int().min(0).max(600).optional(),
 });
 export type MoreRoutingOptions = z.infer<typeof MoreRoutingOptionsSchema>;
 

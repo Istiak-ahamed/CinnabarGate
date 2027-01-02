@@ -18,6 +18,8 @@ export const ConfigSchema = z.object({
   masterKey: z.string().optional().default(""),
   /** Lets devices other than this machine request an encrypted vault export, which contains real keys. */
   allowRemoteVaultExport: z.boolean().default(false),
+  /** Per-attempt upstream first-byte timeout in milliseconds (0 disables). */
+  upstreamTimeoutMs: z.coerce.number().int().min(0).max(600_000).default(30_000),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
@@ -33,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     corsOrigin: env.CORS_ORIGIN ?? `http://${env.HOST ?? DEFAULT_HOST}:${env.PORT ?? DEFAULT_PORT}`,
     masterKey: env.CINNABAR_MASTER_KEY ?? "",
     allowRemoteVaultExport: env.ALLOW_REMOTE_VAULT_EXPORT?.trim().toLowerCase() === "true",
+    upstreamTimeoutMs: env.UPSTREAM_TIMEOUT_MS ?? 30_000,
   });
 }

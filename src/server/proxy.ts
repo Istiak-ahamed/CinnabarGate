@@ -108,6 +108,7 @@ export interface GatewayRouting {
   breaker: CircuitBreaker;
   scorer: LiveScorer;
   engine: RoutingEngine;
+  upstreamTimeoutMs?: number;
 }
 
 /** Prompt text used to rank a chain (complexity and the pre-flight token guard). */
@@ -309,12 +310,60 @@ export class GatewayProxy {
     }
   }
 
+  private resolveTimeoutMs(): number {
+    const override = this.routing.engine.getConfig().moreOptions.timeoutSeconds;
+    if (override !== undefined) return override * 1000;
+    return this.routing.upstreamTimeoutMs ?? 30_000;
+  }
+
+  /**
+   * Applies a first-byte timeout to a single upstream fetch without aborting an active
+   * stream after response headers arrive. Client disconnects still propagate mid-stream.
+   */
+  private async fetchWithTimeout(
+    url: string,
+    init: Omit<RequestInit, "signal">,
+    clientSignal: AbortSignal | undefined,
+    timeoutMs: number,
+  ): Promise<Response> {
+    if (timeoutMs <= 0) {
+      return this.fetchImpl(url, { ...init, signal: clientSignal });
+    }
+    const controller = new AbortController();
+    const onClientAbort = () => controller.abort(clientSignal?.reason);
+    if (clientSignal) {
+      if (clientSignal.aborted) {
+        controller.abort(clientSignal.reason);
+      } else {
+        clientSignal.addEventListener("abort", onClientAbort, { once: true });
+      }
+    }
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new ProxyError(`Upstream timed out after ${timeoutMs}ms`, 504, "upstream_timeout"));
+    }, timeoutMs);
+    try {
+      const res = await this.fetchImpl(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      clientSignal?.removeEventListener("abort", onClientAbort);
+      if (timedOut && !clientSignal?.aborted) {
+        throw new ProxyError(`Upstream timed out after ${timeoutMs}ms`, 504, "upstream_timeout");
+      }
+      throw err;
+    }
+  }
+
   private async send(
     targets: UpstreamTarget[],
     request: (target: UpstreamTarget) => { path: string; payload: unknown },
     signal?: AbortSignal,
   ): Promise<UpstreamResult> {
     const maxCooldownMs = this.routing.engine.getConfig().moreOptions.maxCooldownSeconds * 1000;
+    const timeoutMs = this.resolveTimeoutMs();
     let attempts = 0;
     let target = targets[0];
     const { response } = await executeWithFailover(
@@ -327,12 +376,16 @@ export class GatewayProxy {
             candidate.provider,
             (apiKey) => {
               attempts += 1;
-              return this.fetchImpl(joinUrl(candidate.provider.baseUrl, path), {
-                method: "POST",
-                headers: this.buildHeaders(candidate.provider, apiKey),
-                body,
+              return this.fetchWithTimeout(
+                joinUrl(candidate.provider.baseUrl, path),
+                {
+                  method: "POST",
+                  headers: this.buildHeaders(candidate.provider, apiKey),
+                  body,
+                },
                 signal,
-              });
+                timeoutMs,
+              );
             },
             maxCooldownMs,
           );

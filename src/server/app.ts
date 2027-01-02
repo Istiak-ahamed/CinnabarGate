@@ -102,6 +102,7 @@ export function createApp(
     breaker,
     scorer,
     engine: routingEngine,
+    upstreamTimeoutMs: config.upstreamTimeoutMs,
   });
   const logger =
     options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
