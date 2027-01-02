@@ -42,7 +42,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashb
   { id: "keys", label: "API Keys & Vault", icon: KeyRound },
   { id: "routing", label: "Routing & Chains", icon: Route },
   { id: "logs", label: "Analytics & Logs", icon: ScrollText },
-  { id: "agents", label: "Agents (21)", icon: Bot },
+  { id: "agents", label: "Agents (25)", icon: Bot },
   { id: "playground", label: "Playground", icon: MessageSquare },
   { id: "tools", label: "Local Tools", icon: Wrench },
   { id: "settings", label: "Settings", icon: Settings },

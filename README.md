@@ -26,17 +26,17 @@ One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search pro
 ## Live Preview
 
 <div align="center">
-  <img src="./assets/demo.gif" width="100%" alt="CinnabarGate dashboard walkthrough: Home, Providers, API Keys & Vault, Routing & Chains, 21 Coding Agents, Analytics & Playground" />
+  <img src="./assets/demo.gif" width="100%" alt="CinnabarGate dashboard walkthrough: Home, Providers, API Keys & Vault, Routing & Chains, 25 Coding Agents, Analytics & Playground" />
 </div>
 
 <details>
-<summary>View full-resolution screenshots (Home, 104 Providers, 21 Coding Agents, Analytics)</summary>
+<summary>View full-resolution screenshots (Home, 104 Providers, 25 Coding Agents, Analytics)</summary>
 
 | Command Deck (Home) | 104 Providers & Keyless Start |
 | :---: | :---: |
 | ![Command Deck](./assets/screenshots/home.png) | ![Models & Providers](./assets/screenshots/providers.png) |
 
-| 21 Coding Agent Auto-Configurators | 8-KPI SQLite Analytics & Logs |
+| 25 Coding Agent Auto-Configurators | 8-KPI SQLite Analytics & Logs |
 | :---: | :---: |
 | ![Coding Agents](./assets/screenshots/agents.png) | ![Analytics & Logs](./assets/screenshots/analytics.png) |
 
@@ -91,7 +91,7 @@ Most developers juggle half a dozen LLM API keys, free-tier rate limits (`429`),
 ```mermaid
 flowchart LR
   subgraph Clients["Local Clients & Coding Agents"]
-    A["Claude Code / Cline / OpenCode / Aider (21 Agents)"]
+    A["Claude Code / Cline / OpenCode / Aider (25 Agents)"]
     B["OpenAI & Anthropic SDKs / CLI / curl"]
     C["Desktop Control Deck & Web Dashboard"]
   end
@@ -128,7 +128,7 @@ flowchart LR
 | **OpenAI + Anthropic + Responses + Search** | **Yes** | OpenAI | Yes | Yes |
 | **7 Routing Strategies + Named Chains** | **Yes** | Modifiers | Yes | Yes |
 | **Built-in SQLite Analytics (zero Docker)** | **Yes (`node:sqlite`)** | Cloud | Postgres | Cloud |
-| **21 Coding Agent Auto-Configurators (`.bak`)** | **Yes** | Manual | Manual | Manual |
+| **25 Coding Agent Auto-Configurators (`.bak`)** | **Yes** | Manual | Manual | Manual |
 | **TypeScript SDK + CLI Included** | **Yes** | SDK | Python SDK | SDK |
 
 ---

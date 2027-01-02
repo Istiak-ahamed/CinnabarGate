@@ -26,7 +26,7 @@ export function CommandPalette(props: CommandPaletteProps) {
     { id: "keys", label: "Go to API Keys & Vault", category: "Navigation", action: () => props.onNavigate("keys") },
     { id: "routing", label: "Go to Routing & Chains", category: "Navigation", action: () => props.onNavigate("routing") },
     { id: "logs", label: "Go to Analytics & Logs", category: "Navigation", action: () => props.onNavigate("logs") },
-    { id: "agents", label: "Go to Coding Agents (21)", category: "Navigation", action: () => props.onNavigate("agents") },
+    { id: "agents", label: "Go to Coding Agents (25)", category: "Navigation", action: () => props.onNavigate("agents") },
     { id: "playground", label: "Go to Playground & Compare", category: "Navigation", action: () => props.onNavigate("playground") },
     { id: "tools", label: "Go to Local Tools", category: "Navigation", action: () => props.onNavigate("tools") },
     { id: "settings", label: "Go to Settings & Updates", category: "Navigation", action: () => props.onNavigate("settings") },
