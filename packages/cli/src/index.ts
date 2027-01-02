@@ -258,7 +258,13 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const code = await command.run(ctx);
+  const code = await command.run(ctx).catch((err: unknown) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    // fetch() reports every connection problem as a TypeError with a cause.
+    const offline = err instanceof TypeError && err.cause !== undefined;
+    console.error(offline ? `Gateway unreachable at ${ctx.gatewayUrl}: ${reason}` : `Error: ${reason}`);
+    return 1;
+  });
   // process.exit() can drop output still queued for a pipe (`providers list --json | jq`).
   await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
   process.exit(code);

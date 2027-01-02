@@ -140,4 +140,17 @@ describe("CLI list commands", () => {
       expect(r.stderr).toContain(`Unknown ${command} subcommand "remove". Expected: list`);
     }
   });
+
+  it.each([
+    ["keys", "list"],
+    ["keys", "add", "groq", "gsk_test_key"],
+    ["models"],
+    ["models", "budget"],
+    ["setup"],
+    ["setup", "opencode"],
+  ])("explains that the gateway is not running: %s", async (...args) => {
+    const result = await runCli(offlineUrl, ...args.filter((a) => a !== undefined));
+    expect(result.code).toBe(1);
+    expect(result.stderr.trim()).toBe(`Gateway unreachable at ${offlineUrl}: fetch failed`);
+  });
 });
