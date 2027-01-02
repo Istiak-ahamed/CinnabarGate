@@ -55,6 +55,11 @@ Launch it and connect immediately to `http://127.0.0.1:4100`. All data, SQLite l
 
 ### Option 2 — Docker (Headless Self-Hosting)
 ```bash
+# Run from prebuilt GHCR image (tagged releases)
+docker run -d --name cinnabargate -p 127.0.0.1:4100:4100 -v cinnabargate_data:/app/data \
+  ghcr.io/istiak-ahamed/cinnabargate:latest
+
+# Or build locally with Docker Compose
 git clone https://github.com/Istiak-ahamed/CinnabarGate.git
 cd CinnabarGate
 docker compose up -d
