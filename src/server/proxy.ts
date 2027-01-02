@@ -5,7 +5,8 @@ import {
   openAIToAnthropicStream,
   type AnthropicRequestBody,
 } from "../core/anthropicBridge.js";
-import { chatToResponsesResponse, parseModelTarget, responsesToChatRequest } from "../core/protocol.js";
+import { chatToResponsesResponse, chatToResponsesStream, responsesToChatRequest } from "../core/responsesBridge.js";
+import { parseModelTarget } from "../core/protocol.js";
 import type { ProviderPreset, ProviderProtocol } from "../core/providers.js";
 import type { KeyManager } from "./keyManager.js";
 import type { ProviderRegistry } from "./providers.js";
@@ -428,6 +429,14 @@ export class GatewayProxy {
     body: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<Response> {
+    if (body.previous_response_id) {
+      // Nothing is stored here, so the earlier turns would be lost without a word.
+      throw new ProxyError(
+        "previous_response_id is not supported. Send the full conversation in input.",
+        400,
+        "unsupported_parameter",
+      );
+    }
     const rawModel = typeof body.model === "string" ? body.model : "cinnabar/auto";
     const result = await this.send(
       this.resolveTargets(rawModel, body, ["openai"]),
@@ -447,7 +456,11 @@ export class GatewayProxy {
     }
 
     if (body.stream && upstream.body) {
-      return new Response(upstream.body, {
+      const isSse = upstream.headers.get("content-type")?.includes("text/event-stream");
+      const chunks = isSse
+        ? upstream.body
+        : new Response(chatCompletionAsSse((await upstream.json()) as Record<string, unknown>)).body!;
+      return new Response(chunks.pipeThrough(chatToResponsesStream(rawModel)), {
         status: upstream.status,
         headers: {
           "Content-Type": "text/event-stream; charset=utf-8",

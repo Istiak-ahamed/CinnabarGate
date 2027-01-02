@@ -284,7 +284,8 @@ export function generatePatchedConfig(
       `name = "CinnabarGate"`,
       `base_url = "${v1}"`,
       `env_key = "CINNABARGATE_API_KEY"`,
-      `wire_api = "chat"`,
+      // Codex removed "chat" and refuses to start when its config contains it.
+      `wire_api = "responses"`,
     ].join("\n");
     const marker = "[model_providers.cinnabargate]";
     if (currentContent.includes(marker)) {
