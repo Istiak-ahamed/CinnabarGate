@@ -6,7 +6,7 @@
 
 **Local-First, Open-Source OpenAI & Anthropic LLM Gateway, Smart Router, Encrypted Key Vault & Desktop Control Deck**
 
-**[Download Windows App (v1.1.1)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)** · **[Quickstart](#quickstart)** · **[CLI & SDK](#cli--typescript-sdk)** · **[Contributing](./CONTRIBUTING.md)** · **[Discussions](https://github.com/Istiak-ahamed/CinnabarGate/discussions)** · **[Good First Issues](https://github.com/Istiak-ahamed/CinnabarGate/labels/good%20first%20issue)**
+**[Download Desktop App (v1.2.0)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)** · **[Quickstart](#quickstart)** · **[CLI & SDK](#cli--typescript-sdk)** · **[Contributing](./CONTRIBUTING.md)** · **[Discussions](https://github.com/Istiak-ahamed/CinnabarGate/discussions)** · **[Good First Issues](https://github.com/Istiak-ahamed/CinnabarGate/labels/good%20first%20issue)**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Istiak-ahamed/CinnabarGate/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/Istiak-ahamed/CinnabarGate?color=dc4c2e&label=release&style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)
@@ -48,7 +48,7 @@ One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search pro
 
 ### Option 1 — Desktop App (Windows, macOS & Linux)
 Download the latest release from **[GitHub Releases](https://github.com/Istiak-ahamed/CinnabarGate/releases/latest)**:
-- **Windows:** `CinnabarGate-1.1.1-win-x64.exe` (NSIS installer) or `CinnabarGate-1.1.1-portable-x64.exe` (portable)
+- **Windows:** `CinnabarGate-1.2.0-win-x64.exe` (NSIS installer) or `CinnabarGate-1.2.0-portable-x64.exe` (portable)
 - **macOS / Linux:** Build locally via `npm run desktop:mac` (`.dmg`/`.zip`) or `npm run desktop:linux` (`.AppImage`/`.deb`), or grab tagged CI artifacts from `.github/workflows/release.yml`
 
 Launch it and connect immediately to `http://127.0.0.1:4100`. All data, SQLite logs, and encrypted keys live safely in your OS app-data directory (`%APPDATA%\CinnabarGate\data` on Windows).
