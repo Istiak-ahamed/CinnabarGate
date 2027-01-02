@@ -13,6 +13,7 @@ export const DEFAULT_REFERENCE_PRICING: Record<string, ModelPricing> = {
   "llama-3.3-70b": { inputPer1M: 0.59, outputPer1M: 0.79 },
   "llama-3.1-8b": { inputPer1M: 0.05, outputPer1M: 0.08 },
   "qwen-3-32b": { inputPer1M: 0.29, outputPer1M: 0.39 },
+  "gemini-3.5-flash-lite": { inputPer1M: 0.3, outputPer1M: 2.5 },
   "gemini-2.5-flash": { inputPer1M: 0.3, outputPer1M: 2.5 },
   "gemini-2.5-pro": { inputPer1M: 1.25, outputPer1M: 10.0 },
   "mistral-small": { inputPer1M: 0.1, outputPer1M: 0.3 },
