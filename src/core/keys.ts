@@ -37,6 +37,10 @@ export const CreateClientKeyInputSchema = z.object({
   allowedProviders: z.array(z.string().min(1)).optional(),
   allowedModels: z.array(z.string().min(1)).optional(),
   rpmLimit: z.number().int().positive().optional(),
+  dailyTokenLimit: z.number().int().positive().optional(),
+  monthlyTokenLimit: z.number().int().positive().optional(),
+  dailyUsdLimit: z.number().positive().optional(),
+  monthlyUsdLimit: z.number().positive().optional(),
 });
 export type CreateClientKeyInput = z.infer<typeof CreateClientKeyInputSchema>;
 
@@ -47,6 +51,10 @@ export interface PublicClientKey {
   allowedProviders?: string[];
   allowedModels?: string[];
   rpmLimit?: number;
+  dailyTokenLimit?: number;
+  monthlyTokenLimit?: number;
+  dailyUsdLimit?: number;
+  monthlyUsdLimit?: number;
   revoked: boolean;
   createdAt: string;
   lastUsedAt?: string;
@@ -63,6 +71,10 @@ export const ClientKeyBackupSchema = z.object({
   allowedProviders: z.array(z.string().min(1)).optional(),
   allowedModels: z.array(z.string().min(1)).optional(),
   rpmLimit: z.number().int().positive().optional(),
+  dailyTokenLimit: z.number().int().positive().optional(),
+  monthlyTokenLimit: z.number().int().positive().optional(),
+  dailyUsdLimit: z.number().positive().optional(),
+  monthlyUsdLimit: z.number().positive().optional(),
   revoked: z.boolean().default(false),
   createdAt: z.string().min(1),
 });

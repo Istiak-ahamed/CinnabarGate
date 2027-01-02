@@ -1,5 +1,6 @@
 import type { Context, Next } from "hono";
 import type { PublicClientKey } from "../core/keys.js";
+import type { BudgetTracker } from "./budgets.js";
 import { ProxyError, type GatewayProxy } from "./proxy.js";
 
 const WINDOW_MS = 60_000;
@@ -22,8 +23,8 @@ export class RequestRateLimiter {
   }
 }
 
-/** Checks the virtual key on every /v1 route, and its requests-per-minute limit. */
-export function clientKeyGuard(proxy: GatewayProxy) {
+/** Checks the virtual key on every /v1 route, its RPM limit, and active token/USD budgets. */
+export function clientKeyGuard(proxy: GatewayProxy, budgetTracker?: BudgetTracker) {
   const limiter = new RequestRateLimiter();
   return async (c: Context, next: Next): Promise<Response | void> => {
     try {
@@ -39,6 +40,15 @@ export function clientKeyGuard(proxy: GatewayProxy) {
           );
         }
         c.set(CONTEXT_KEY, key);
+      }
+      if (budgetTracker && c.req.method === "POST") {
+        const budget = budgetTracker.checkAllowed(key);
+        if (!budget.allowed) {
+          return c.json(
+            { error: { message: budget.reason ?? "Budget limit exceeded", type: "budget_exceeded" } },
+            429,
+          );
+        }
       }
     } catch (err) {
       if (!(err instanceof ProxyError)) throw err;

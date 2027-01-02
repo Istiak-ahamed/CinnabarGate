@@ -30,6 +30,18 @@ export function findReferencePricing(model: string): ModelPricing {
   return DEFAULT_REFERENCE_PRICING.default;
 }
 
+export function estimateUsageCostUsd(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+): number {
+  const pricing = findReferencePricing(model);
+  const raw =
+    (Math.max(0, inputTokens) / 1_000_000) * pricing.inputPer1M +
+    (Math.max(0, outputTokens) / 1_000_000) * pricing.outputPer1M;
+  return Number(raw.toFixed(6));
+}
+
 export function estimateSavingsUsd(
   group: string,
   model: string,
@@ -37,9 +49,5 @@ export function estimateSavingsUsd(
   outputTokens: number,
 ): number {
   if (group !== "keyless" && group !== "free") return 0;
-  const pricing = findReferencePricing(model);
-  const raw =
-    (Math.max(0, inputTokens) / 1_000_000) * pricing.inputPer1M +
-    (Math.max(0, outputTokens) / 1_000_000) * pricing.outputPer1M;
-  return Number(raw.toFixed(6));
+  return estimateUsageCostUsd(model, inputTokens, outputTokens);
 }

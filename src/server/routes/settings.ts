@@ -4,6 +4,7 @@ import path from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
 import { sentFields } from "../../core/sentFields.js";
+import { BudgetConfigSchema, BudgetTracker, type BudgetAlertEvent } from "../budgets.js";
 import { JsonStore } from "../jsonStore.js";
 import type { ProviderRegistry } from "../providers.js";
 
@@ -24,6 +25,7 @@ const NetworkConfigSchema = z.object({
 const SavedSettingsSchema = z.object({
   webhooks: WebhookConfigSchema.default(() => WebhookConfigSchema.parse({})),
   network: NetworkConfigSchema.default(() => NetworkConfigSchema.parse({})),
+  budgets: BudgetConfigSchema.default(() => BudgetConfigSchema.parse({})),
 });
 
 function getLocalIps(): string[] {
@@ -41,11 +43,34 @@ export function createSettingsRouter(
   registry: ProviderRegistry,
   fetchImpl: typeof fetch = fetch,
   store: JsonStore = new JsonStore(),
+  budgetTracker: BudgetTracker = new BudgetTracker(),
 ): Hono {
   const router = new Hono();
   const userProvidersPath = path.join(dataDir, "providers.user.json");
   const saved = SavedSettingsSchema.safeParse(store.load());
-  let { webhooks, network } = saved.success ? saved.data : SavedSettingsSchema.parse({});
+  const parsedSaved = saved.success ? saved.data : SavedSettingsSchema.parse({});
+  let { webhooks, network } = parsedSaved;
+  budgetTracker.updateConfig(parsedSaved.budgets);
+
+  const persistAll = () => store.save({ webhooks, network, budgets: budgetTracker.getConfig() });
+
+  const deliverBudgetAlert = (alert: BudgetAlertEvent) => {
+    if (!webhooks.enabled || !webhooks.onQuota90 || !webhooks.url) return;
+    const payload =
+      webhooks.type === "discord"
+        ? { content: alert.message }
+        : webhooks.type === "telegram"
+          ? { text: alert.message }
+          : { app: "CinnabarGate", ...alert };
+    void fetchImpl(webhooks.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // Never let webhook delivery errors affect gateway traffic
+    });
+  };
+  budgetTracker.setAlertListener(deliverBudgetAlert);
 
   // Webhooks / Alert Hooks
   router.get("/alerts", (c) => c.json(webhooks));
@@ -57,7 +82,7 @@ export function createSettingsRouter(
       return c.json({ error: { message: "Invalid alert config", type: "validation_error" } }, 400);
     }
     webhooks = WebhookConfigSchema.parse({ ...webhooks, ...sentFields(raw, parsed.data) });
-    store.save({ webhooks, network });
+    persistAll();
     return c.json(webhooks);
   });
 
@@ -100,12 +125,26 @@ export function createSettingsRouter(
       return c.json({ error: { message: "Invalid network config", type: "validation_error" } }, 400);
     }
     network = NetworkConfigSchema.parse({ ...network, ...sentFields(raw, parsed.data) });
-    store.save({ webhooks, network });
+    persistAll();
     return c.json({
       ...network,
       effectiveBind: network.lanMode ? "0.0.0.0" : "127.0.0.1",
       localIps: getLocalIps(),
     });
+  });
+
+  // Token & Cost Budget Caps
+  router.get("/budgets", (c) => c.json(budgetTracker.getStatus()));
+
+  router.put("/budgets", async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = BudgetConfigSchema.partial().safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ error: { message: "Invalid budget config", type: "validation_error" } }, 400);
+    }
+    budgetTracker.updateConfig(sentFields(raw, parsed.data));
+    persistAll();
+    return c.json(budgetTracker.getStatus());
   });
 
   // Developer option: providers.user.json editor

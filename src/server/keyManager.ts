@@ -44,6 +44,10 @@ interface StoredClientKey {
   allowedProviders?: string[];
   allowedModels?: string[];
   rpmLimit?: number;
+  dailyTokenLimit?: number;
+  monthlyTokenLimit?: number;
+  dailyUsdLimit?: number;
+  monthlyUsdLimit?: number;
   revoked: boolean;
   createdAt: string;
   lastUsedAt?: string;
@@ -254,6 +258,10 @@ export class KeyManager {
       allowedProviders: input.allowedProviders,
       allowedModels: input.allowedModels,
       rpmLimit: input.rpmLimit,
+      dailyTokenLimit: input.dailyTokenLimit,
+      monthlyTokenLimit: input.monthlyTokenLimit,
+      dailyUsdLimit: input.dailyUsdLimit,
+      monthlyUsdLimit: input.monthlyUsdLimit,
       revoked: false,
       createdAt: new Date().toISOString(),
     };
@@ -314,6 +322,10 @@ export class KeyManager {
       allowedProviders: item.allowedProviders,
       allowedModels: item.allowedModels,
       rpmLimit: item.rpmLimit,
+      dailyTokenLimit: item.dailyTokenLimit,
+      monthlyTokenLimit: item.monthlyTokenLimit,
+      dailyUsdLimit: item.dailyUsdLimit,
+      monthlyUsdLimit: item.monthlyUsdLimit,
       revoked: item.revoked,
       createdAt: item.createdAt,
       lastUsedAt: item.lastUsedAt,

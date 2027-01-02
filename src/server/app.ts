@@ -15,6 +15,7 @@ import { RoutingEngine } from "./routing.js";
 import { JsonStore } from "./jsonStore.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
+import { BudgetTracker } from "./budgets.js";
 import { createLocalAccessPolicy, forbidden } from "./localAccess.js";
 import { ExactHashCache } from "./cache.js";
 import { createProvidersRouter } from "./routes/providers.js";
@@ -22,7 +23,7 @@ import { createKeysRouter } from "./routes/keys.js";
 import { createV1Router } from "./routes/v1.js";
 import { createResilienceRouter } from "./routes/health.js";
 import { createRoutingRouter } from "./routes/routing.js";
-import { clientKeyGuard } from "./clientKeys.js";
+import { clientKeyGuard, clientKeyOf } from "./clientKeys.js";
 import { createLogsRouter } from "./routes/logs.js";
 import { createAgentsRouter } from "./routes/agents.js";
 import { createToolsRouter } from "./routes/tools.js";
@@ -107,6 +108,7 @@ export function createApp(
   const logger =
     options?.logger ?? new RequestLogger(process.env.VITEST ? ":memory:" : config.databasePath);
   const agentConfigurator = options?.agentConfigurator ?? new AgentConfigurator();
+  const budgetTracker = new BudgetTracker();
   const cache = new ExactHashCache();
 
   // Runs before every route (including /health and /openapi.json) and before cors().
@@ -194,8 +196,15 @@ export function createApp(
     };
     if (body && headers.get("content-type")?.includes("text/event-stream")) {
       // A stream carries its usage in the body, so it is logged when it ends.
+      const key = clientKeyOf(c);
       c.res = new Response(
-        meterStream(body, (stream) =>
+        meterStream(body, (stream) => {
+          budgetTracker.recordUsage({
+            clientKey: key,
+            model: entry.model,
+            inputTokens: stream.inputTokens,
+            outputTokens: stream.outputTokens,
+          });
           logger.log({
             ...entry,
             latencyMs: Date.now() - start,
@@ -204,17 +213,25 @@ export function createApp(
             outputTokens: stream.outputTokens,
             canceled: stream.canceled,
             errorMessage: stream.error,
-          }),
-        ),
+          });
+        }),
         c.res,
       );
       return;
     }
+    const inputTokens = tokens("x-cinnabar-input-tokens");
+    const outputTokens = tokens("x-cinnabar-output-tokens");
+    budgetTracker.recordUsage({
+      clientKey: clientKeyOf(c),
+      model: entry.model,
+      inputTokens,
+      outputTokens,
+    });
     logger.log({
       ...entry,
       latencyMs: headersMs,
-      inputTokens: tokens("x-cinnabar-input-tokens"),
-      outputTokens: tokens("x-cinnabar-output-tokens"),
+      inputTokens,
+      outputTokens,
     });
   });
 
@@ -222,11 +239,14 @@ export function createApp(
   app.route("/api/keys", createKeysRouter(keyManager, { allowRemoteExport: config.allowRemoteVaultExport }));
   app.route("/api/resilience", createResilienceRouter(breaker, scorer));
   app.route("/api/routing", createRoutingRouter(routingEngine));
-  app.use("/v1/*", clientKeyGuard(proxy));
+  app.use("/v1/*", clientKeyGuard(proxy, budgetTracker));
   app.route("/api/logs", createLogsRouter(logger));
   app.route("/api/agents", createAgentsRouter(agentConfigurator));
   app.route("/api/tools", createToolsRouter(cache));
-  app.route("/api/settings", createSettingsRouter(config.dataDir, registry, options?.fetchImpl, storeFor("settings.json")));
+  app.route(
+    "/api/settings",
+    createSettingsRouter(config.dataDir, registry, options?.fetchImpl, storeFor("settings.json"), budgetTracker),
+  );
   app.route("/v1/search", createSearchRouter(registry, keyManager, options?.fetchImpl));
   app.route("/v1", createV1Router(proxy));
 
