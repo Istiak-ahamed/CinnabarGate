@@ -1,3 +1,5 @@
+export type { AnthropicRequestBody } from "./anthropicBridge.js";
+
 export interface ParsedModelTarget {
   providerId: string | null;
   model: string;
@@ -37,22 +39,6 @@ export function parseModelTarget(rawModel: string): ParsedModelTarget {
   return { providerId: null, model, modifier };
 }
 
-export interface AnthropicMessage {
-  role: "user" | "assistant";
-  content: string | Array<{ type: string; text?: string }>;
-}
-
-export interface AnthropicRequestBody {
-  model: string;
-  max_tokens?: number;
-  system?: string | Array<{ type: string; text?: string }>;
-  messages: AnthropicMessage[];
-  temperature?: number;
-  top_p?: number;
-  stream?: boolean;
-  stop_sequences?: string[];
-}
-
 function flattenContent(content: string | Array<{ type: string; text?: string }> | undefined): string {
   if (!content) return "";
   if (typeof content === "string") return content;
@@ -60,56 +46,6 @@ function flattenContent(content: string | Array<{ type: string; text?: string }>
     .filter((block) => block.type === "text" && typeof block.text === "string")
     .map((block) => block.text ?? "")
     .join("");
-}
-
-export function anthropicToOpenAIRequest(
-  body: AnthropicRequestBody,
-  targetModel: string,
-): Record<string, unknown> {
-  const messages: Array<{ role: string; content: string }> = [];
-  if (body.system) {
-    const sysText = flattenContent(body.system);
-    if (sysText) messages.push({ role: "system", content: sysText });
-  }
-  for (const msg of body.messages ?? []) {
-    messages.push({ role: msg.role, content: flattenContent(msg.content) });
-  }
-  const out: Record<string, unknown> = {
-    model: targetModel,
-    messages,
-    stream: Boolean(body.stream),
-  };
-  if (body.max_tokens !== undefined) out.max_tokens = body.max_tokens;
-  if (body.temperature !== undefined) out.temperature = body.temperature;
-  if (body.top_p !== undefined) out.top_p = body.top_p;
-  if (body.stop_sequences !== undefined) out.stop = body.stop_sequences;
-  return out;
-}
-
-export function openAIToAnthropicResponse(
-  data: Record<string, unknown>,
-  requestedModel: string,
-): Record<string, unknown> {
-  const choices = Array.isArray(data.choices) ? (data.choices as Array<Record<string, unknown>>) : [];
-  const first = choices[0] ?? {};
-  const message = (first.message ?? {}) as Record<string, unknown>;
-  const text = typeof message.content === "string" ? message.content : "";
-  const finishReason = typeof first.finish_reason === "string" ? first.finish_reason : "stop";
-  const usage = (data.usage ?? {}) as Record<string, number>;
-
-  return {
-    id: typeof data.id === "string" ? data.id : `msg_${Date.now()}`,
-    type: "message",
-    role: "assistant",
-    model: requestedModel,
-    content: [{ type: "text", text }],
-    stop_reason: finishReason === "length" ? "max_tokens" : "end_turn",
-    stop_sequence: null,
-    usage: {
-      input_tokens: usage.prompt_tokens ?? 0,
-      output_tokens: usage.completion_tokens ?? 0,
-    },
-  };
 }
 
 export function responsesToChatRequest(

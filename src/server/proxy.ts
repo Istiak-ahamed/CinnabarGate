@@ -1,11 +1,11 @@
 import {
   anthropicToOpenAIRequest,
-  chatToResponsesResponse,
+  chatCompletionAsSse,
   openAIToAnthropicResponse,
-  parseModelTarget,
-  responsesToChatRequest,
+  openAIToAnthropicStream,
   type AnthropicRequestBody,
-} from "../core/protocol.js";
+} from "../core/anthropicBridge.js";
+import { chatToResponsesResponse, parseModelTarget, responsesToChatRequest } from "../core/protocol.js";
 import type { ProviderPreset, ProviderProtocol } from "../core/providers.js";
 import type { KeyManager } from "./keyManager.js";
 import type { ProviderRegistry } from "./providers.js";
@@ -525,6 +525,21 @@ export class GatewayProxy {
         status: upstream.status,
         headers: {
           "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+          ...gatewayHeaders(result),
+        },
+      });
+    }
+
+    if (body.stream && upstream.body) {
+      const isSse = upstream.headers.get("content-type")?.includes("text/event-stream");
+      const chunks = isSse
+        ? upstream.body
+        : new Response(chatCompletionAsSse((await upstream.json()) as Record<string, unknown>)).body!;
+      return new Response(chunks.pipeThrough(openAIToAnthropicStream(rawModel)), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
           ...gatewayHeaders(result),
         },
       });
