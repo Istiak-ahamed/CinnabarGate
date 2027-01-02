@@ -7,6 +7,7 @@ import {
   type RoutingDecision,
 } from "../core/routing.js";
 import { estimateTokensOffline } from "../core/tokenizer.js";
+import type { JsonStore } from "./jsonStore.js";
 import type { ProviderRegistry } from "./providers.js";
 import type { LiveScorer } from "./resilience.js";
 
@@ -53,8 +54,10 @@ export class RoutingEngine {
     private readonly registry: ProviderRegistry,
     private readonly scorer: LiveScorer,
     initialConfig?: Partial<RoutingConfig>,
+    private readonly store?: JsonStore,
   ) {
-    this.config = RoutingConfigSchema.parse(initialConfig ?? {});
+    const saved = RoutingConfigSchema.safeParse(store?.load());
+    this.config = saved.success ? saved.data : RoutingConfigSchema.parse(initialConfig ?? {});
   }
 
   getConfig(): RoutingConfig {
@@ -80,18 +83,21 @@ export class RoutingEngine {
         ? { ...this.config.moreOptions, ...patch.moreOptions }
         : this.config.moreOptions,
     });
+    this.store?.save(this.config);
     return this.getConfig();
   }
 
   upsertNamedChain(slug: string, steps: FallbackStep[]): RoutingConfig {
     const valid = ChainSlugSchema.parse(slug);
     this.config.namedChains[valid] = steps;
+    this.store?.save(this.config);
     return this.getConfig();
   }
 
   deleteNamedChain(slug: string): boolean {
     if (!(slug in this.config.namedChains)) return false;
     delete this.config.namedChains[slug];
+    this.store?.save(this.config);
     return true;
   }
 

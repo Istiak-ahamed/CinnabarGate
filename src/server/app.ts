@@ -11,6 +11,7 @@ import { KeyManager } from "./keyManager.js";
 import { GatewayProxy } from "./proxy.js";
 import { CircuitBreaker, LiveScorer } from "./resilience.js";
 import { RoutingEngine } from "./routing.js";
+import { JsonStore } from "./jsonStore.js";
 import { RequestLogger } from "./logger.js";
 import { AgentConfigurator } from "./agents.js";
 import { createLocalAccessPolicy, forbidden } from "./localAccess.js";
@@ -75,6 +76,8 @@ export function createApp(
     keyManager?: KeyManager;
     logger?: RequestLogger;
     agentConfigurator?: AgentConfigurator;
+    /** Where routing and settings are saved. Defaults to dataDir, or memory only under Vitest. */
+    settingsDir?: string;
     fetchImpl?: typeof fetch;
   },
 ): Hono {
@@ -91,7 +94,9 @@ export function createApp(
   });
   const breaker = new CircuitBreaker();
   const scorer = new LiveScorer();
-  const routingEngine = new RoutingEngine(registry, scorer);
+  const settingsDir = options?.settingsDir ?? (process.env.VITEST ? undefined : config.dataDir);
+  const storeFor = (name: string) => new JsonStore(settingsDir && path.join(settingsDir, name));
+  const routingEngine = new RoutingEngine(registry, scorer, undefined, storeFor("routing.json"));
   const proxy = new GatewayProxy(registry, keyManager, options?.fetchImpl, {
     breaker,
     scorer,
@@ -197,7 +202,7 @@ export function createApp(
   app.route("/api/logs", createLogsRouter(logger));
   app.route("/api/agents", createAgentsRouter(agentConfigurator));
   app.route("/api/tools", createToolsRouter(cache));
-  app.route("/api/settings", createSettingsRouter(config.dataDir, registry, options?.fetchImpl));
+  app.route("/api/settings", createSettingsRouter(config.dataDir, registry, options?.fetchImpl, storeFor("settings.json")));
   app.route("/v1/search", createSearchRouter(registry, keyManager, options?.fetchImpl));
   app.route("/v1", createV1Router(proxy));
 

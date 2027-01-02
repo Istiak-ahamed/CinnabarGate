@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
+import { sentFields } from "../../core/sentFields.js";
+import { JsonStore } from "../jsonStore.js";
 import type { ProviderRegistry } from "../providers.js";
 
 const WebhookConfigSchema = z.object({
@@ -19,6 +21,11 @@ const NetworkConfigSchema = z.object({
   requireVirtualKeyInLan: z.boolean().default(true),
 });
 
+const SavedSettingsSchema = z.object({
+  webhooks: WebhookConfigSchema.default(() => WebhookConfigSchema.parse({})),
+  network: NetworkConfigSchema.default(() => NetworkConfigSchema.parse({})),
+});
+
 function getLocalIps(): string[] {
   const out: string[] = [];
   for (const ifaces of Object.values(os.networkInterfaces())) {
@@ -33,11 +40,12 @@ export function createSettingsRouter(
   dataDir: string,
   registry: ProviderRegistry,
   fetchImpl: typeof fetch = fetch,
+  store: JsonStore = new JsonStore(),
 ): Hono {
   const router = new Hono();
   const userProvidersPath = path.join(dataDir, "providers.user.json");
-  let webhooks = WebhookConfigSchema.parse({});
-  let network = NetworkConfigSchema.parse({});
+  const saved = SavedSettingsSchema.safeParse(store.load());
+  let { webhooks, network } = saved.success ? saved.data : SavedSettingsSchema.parse({});
 
   // Webhooks / Alert Hooks
   router.get("/alerts", (c) => c.json(webhooks));
@@ -48,7 +56,8 @@ export function createSettingsRouter(
     if (!parsed.success) {
       return c.json({ error: { message: "Invalid alert config", type: "validation_error" } }, 400);
     }
-    webhooks = WebhookConfigSchema.parse({ ...webhooks, ...parsed.data });
+    webhooks = WebhookConfigSchema.parse({ ...webhooks, ...sentFields(raw, parsed.data) });
+    store.save({ webhooks, network });
     return c.json(webhooks);
   });
 
@@ -90,7 +99,8 @@ export function createSettingsRouter(
     if (!parsed.success) {
       return c.json({ error: { message: "Invalid network config", type: "validation_error" } }, 400);
     }
-    network = NetworkConfigSchema.parse({ ...network, ...parsed.data });
+    network = NetworkConfigSchema.parse({ ...network, ...sentFields(raw, parsed.data) });
+    store.save({ webhooks, network });
     return c.json({
       ...network,
       effectiveBind: network.lanMode ? "0.0.0.0" : "127.0.0.1",

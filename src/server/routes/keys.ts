@@ -8,6 +8,7 @@ import {
   MIN_BACKUP_PASSPHRASE_LENGTH,
 } from "../../core/crypto.js";
 import { parseKeyImportText } from "../../core/importer.js";
+import { sentFields } from "../../core/sentFields.js";
 import {
   CreateClientKeyInputSchema,
   CreateProviderKeyInputSchema,
@@ -283,7 +284,7 @@ export function createKeysRouter(keyManager: KeyManager, options?: { allowRemote
         400,
       );
     }
-    return c.json(keyManager.updateProxyConfig(parsed.data));
+    return c.json(keyManager.updateProxyConfig(sentFields(raw, parsed.data)));
   });
 
   router.post("/proxy/test", async (c) => {
