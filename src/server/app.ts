@@ -7,6 +7,7 @@ import { APP_NAME, APP_VERSION, type AppConfig } from "../core/config.js";
 import { buildOpenApiSpec } from "../core/openapi.js";
 import type { HealthResponse, ServiceStatus } from "../core/types.js";
 import { ProviderRegistry } from "./providers.js";
+import { meterStream } from "./streamUsage.js";
 import { KeyManager } from "./keyManager.js";
 import { GatewayProxy } from "./proxy.js";
 import { CircuitBreaker, LiveScorer } from "./resilience.js";
@@ -177,18 +178,40 @@ export function createApp(
   app.use("/v1/*", async (c, next) => {
     const start = Date.now();
     await next();
-    // GatewayProxy reports model and usage through these headers. Streaming responses
-    // carry usage in the SSE body, after headers are sent, so their tokens log as 0.
-    const tokens = (name: string) => Number(c.res.headers.get(name)) || 0;
-    logger.log({
+    // GatewayProxy reports model and usage through these headers.
+    const { headers, status, body } = c.res;
+    const headersMs = Date.now() - start;
+    const tokens = (name: string) => Number(headers.get(name)) || 0;
+    const entry = {
       timestamp: new Date().toISOString(),
       method: c.req.method,
       path: c.req.path,
-      providerId: c.res.headers.get("x-cinnabar-provider") ?? "gateway",
-      model: c.res.headers.get("x-cinnabar-model") ?? "-",
-      statusCode: c.res.status,
-      latencyMs: Date.now() - start,
-      attempts: Number(c.res.headers.get("x-cinnabar-attempts")) || 1,
+      providerId: headers.get("x-cinnabar-provider") ?? "gateway",
+      model: headers.get("x-cinnabar-model") ?? "-",
+      statusCode: status,
+      attempts: tokens("x-cinnabar-attempts") || 1,
+    };
+    if (body && headers.get("content-type")?.includes("text/event-stream")) {
+      // A stream carries its usage in the body, so it is logged when it ends.
+      c.res = new Response(
+        meterStream(body, (stream) =>
+          logger.log({
+            ...entry,
+            latencyMs: Date.now() - start,
+            ttftMs: headersMs + (stream.firstByteMs ?? 0),
+            inputTokens: stream.inputTokens,
+            outputTokens: stream.outputTokens,
+            canceled: stream.canceled,
+            errorMessage: stream.error,
+          }),
+        ),
+        c.res,
+      );
+      return;
+    }
+    logger.log({
+      ...entry,
+      latencyMs: headersMs,
       inputTokens: tokens("x-cinnabar-input-tokens"),
       outputTokens: tokens("x-cinnabar-output-tokens"),
     });
