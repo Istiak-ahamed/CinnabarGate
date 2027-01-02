@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fetchJson } from "./http.js";
+import { registerListCommands } from "./lists.js";
 import { CommandRegistry, parseArgs, type CliContext } from "./registry.js";
 
 function findRepoRoot(): string {
@@ -12,17 +14,6 @@ function findRepoRoot(): string {
     dir = parent;
   }
   return path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "../../..");
-}
-
-async function fetchJson(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: unknown }> {
-  const res = await fetch(url, init);
-  let data: unknown = null;
-  try {
-    data = await res.json();
-  } catch {
-    data = null;
-  }
-  return { ok: res.ok, status: res.status, data };
 }
 
 function registerCoreCommands(registry: CommandRegistry): void {
@@ -230,6 +221,7 @@ function registerCoreCommands(registry: CommandRegistry): void {
 async function main(): Promise<void> {
   const registry = new CommandRegistry();
   registerCoreCommands(registry);
+  registerListCommands(registry);
 
   const { positional, flags } = parseArgs(process.argv.slice(2));
   const cmdName = positional[0];
@@ -255,6 +247,8 @@ async function main(): Promise<void> {
     }
     console.log("\nFlags:\n  --url <url>  Override gateway URL (default http://127.0.0.1:4100)");
     console.log("  --apply      Apply config patch in `setup <agent>` (creates .bak backup)");
+    console.log("  --group <g>  Filter `providers list` (keyless|free|paid|search|custom)");
+    console.log("  --json       Print `providers list` or `agents list` as JSON");
     process.exit(0);
   }
 
@@ -265,6 +259,8 @@ async function main(): Promise<void> {
   }
 
   const code = await command.run(ctx);
+  // process.exit() can drop output still queued for a pipe (`providers list --json | jq`).
+  await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
   process.exit(code);
 }
 
