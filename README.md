@@ -13,13 +13,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2E9E6B?style=flat-square)](./LICENSE)
 [![Platform: Windows | macOS | Linux | Docker](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker-141418?style=flat-square)](https://github.com/Istiak-ahamed/CinnabarGate/releases)
 [![Providers](https://img.shields.io/badge/providers-104-dc4c2e?style=flat-square)](#supported-providers--unified-search)
-[![Coding Agents](https://img.shields.io/badge/coding%20agents-21-1E1E24?style=flat-square)](#one-click-coding-agent-auto-configurator)
+[![Coding Agents](https://img.shields.io/badge/coding%20agents-25-1E1E24?style=flat-square)](#one-click-coding-agent-auto-configurator)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-2E9E6B?style=flat-square)](./CONTRIBUTING.md)
 [![GitHub Stars](https://img.shields.io/github/stars/Istiak-ahamed/CinnabarGate?style=flat-square&color=dc4c2e)](https://github.com/Istiak-ahamed/CinnabarGate/stargazers)
 
 </div>
 
-One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search providers**, **117 catalog models**, automatic failover, multi-key rotation, AES-256-GCM secret encryption, SQLite analytics, a TypeScript SDK, CLI, and 1-click auto-configuration for **21 coding agents**.
+One localhost endpoint (`http://127.0.0.1:4100`) unifying **104 LLM & search providers**, **117 catalog models**, automatic failover, multi-key rotation, AES-256-GCM secret encryption, SQLite analytics, a TypeScript SDK, CLI, and 1-click auto-configuration for **25 coding agents**.
 
 ---
 
@@ -198,9 +198,9 @@ Preview the change, apply it, undo it in one click.
 <details>
 <summary>Details</summary>
 
-Safely configure **21 coding agents** with **read → diff preview → automatic `.bak` backup → patch → 1-click restore**:
+Safely configure **25 coding agents** with **read → diff preview → automatic `.bak` backup → patch → 1-click restore**:
 
-> **Claude Code** · **OpenCode** · **Cline** · **Codex CLI** · **Continue** · **Aider** · **Goose** · **Qwen Code** · **Roo Code** · **Kilo Code** · **Crush** · **DeepSeek Harness** · **MiMo Code** · **AtomCode** · **OpenClaw** · **Hermes Agent** · **Pi** · **Reasonix** · **ZCode** · **Zero** · **Cursor**
+> **Claude Code** · **OpenCode** · **Cline** · **Codex CLI** · **Continue** · **Aider** · **Goose** · **Qwen Code** · **Roo Code** · **Kilo Code** · **Crush** · **DeepSeek Harness** · **MiMo Code** · **AtomCode** · **OpenClaw** · **Hermes Agent** · **Pi** · **Reasonix** · **ZCode** · **Zero** · **Cursor** · **Zed** · **Factory Droid** · **Kimi Code** · **Nanocoder**
 
 </details>
 

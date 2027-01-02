@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { parseJsonc, updateJsonc } from "./jsonc.js";
 
 export type AgentFormat = "json" | "toml" | "yaml";
 
@@ -8,6 +9,8 @@ export interface AgentSpec {
   name: string;
   format: AgentFormat;
   relativePath: string;
+  /** Used instead of relativePath on systems where the agent keeps its config elsewhere. */
+  platformPaths?: Partial<Record<NodeJS.Platform, string>>;
   protocol: "openai" | "anthropic";
   notes: string;
 }
@@ -181,10 +184,99 @@ export const AGENT_SPECS: AgentSpec[] = [
     protocol: "openai",
     notes: "Requires public URL (tunnel) if Cursor cloud servers call your gateway.",
   },
+  {
+    // https://zed.dev/docs/ai/use-api-access#openai-compatible
+    id: "zed",
+    name: "Zed",
+    format: "json",
+    relativePath: ".config/zed/settings.json",
+    platformPaths: { win32: "AppData/Roaming/Zed/settings.json" },
+    protocol: "openai",
+    notes: "Adds an openai_compatible provider. Zed never reads keys from this file: set CINNABARGATE_API_KEY or paste the key in Zed's LLM provider settings.",
+  },
+  {
+    // https://docs.factory.ai/cli/byok/overview
+    id: "factory-droid",
+    name: "Factory Droid",
+    format: "json",
+    relativePath: ".factory/settings.json",
+    protocol: "openai",
+    notes: "Adds a CinnabarGate entry to customModels. Pick it with /model.",
+  },
+  {
+    // https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/configuration/config-files.md
+    id: "kimi-code",
+    name: "Kimi Code",
+    format: "toml",
+    relativePath: ".kimi-code/config.toml",
+    protocol: "openai",
+    notes: "Adds [providers.cinnabargate] and [models.cinnabargate]. Pick it with /model.",
+  },
+  {
+    // https://github.com/Nano-Collective/nanocoder/blob/main/docs/configuration/index.md
+    id: "nanocoder",
+    name: "Nanocoder",
+    format: "json",
+    relativePath: ".config/nanocoder/agents.config.json",
+    platformPaths: {
+      darwin: "Library/Preferences/nanocoder/agents.config.json",
+      win32: "AppData/Roaming/nanocoder/agents.config.json",
+    },
+    protocol: "openai",
+    notes: "Adds a CinnabarGate entry to nanocoder.providers.",
+  },
 ];
 
-export function resolveAgentConfigPath(spec: AgentSpec, homeDir = os.homedir()): string {
-  return path.join(homeDir, spec.relativePath);
+export function resolveAgentConfigPath(
+  spec: AgentSpec,
+  homeDir = os.homedir(),
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return path.join(homeDir, spec.platformPaths?.[platform] ?? spec.relativePath);
+}
+
+// Zed and Kimi Code require a context size. The gateway picks the model per request, so
+// this is a common size rather than a measured one.
+const CONTEXT_TOKENS = 128000;
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/** Replaces the entry whose `key` matches, or appends the entry. Other entries are kept. */
+function upsertEntry(list: unknown, key: string, entry: Record<string, unknown>): unknown[] {
+  const entries: unknown[] = Array.isArray(list) ? [...list] : [];
+  const index = entries.findIndex((e) => asObject(e)[key] === entry[key]);
+  if (index < 0) return [...entries, entry];
+  entries[index] = { ...asObject(entries[index]), ...entry };
+  return entries;
+}
+
+/** Sets `values` in one TOML table, adding the table if needed. `defaults` never overwrite. */
+function upsertTomlTable(
+  content: string,
+  table: string,
+  values: Record<string, string>,
+  defaults: Record<string, string> = {},
+): string {
+  const lines = content.split("\n");
+  const start = lines.findIndex((l) => l.replace(/#.*/, "").trim() === `[${table}]`);
+  if (start < 0) {
+    const body = Object.entries({ ...values, ...defaults }).map(([k, v]) => `${k} = ${v}`);
+    const prefix = content.trim() ? `${content.trimEnd()}\n\n` : "";
+    return `${prefix}${[`[${table}]`, ...body].join("\n")}\n`;
+  }
+  const next = lines.findIndex((l, i) => i > start && /^\s*\[.*\]\s*(#.*)?$/.test(l));
+  const section = lines.slice(start, next < 0 ? undefined : next);
+  for (const [key, value] of Object.entries({ ...defaults, ...values })) {
+    const at = section.findIndex((l) => new RegExp(`^\\s*${key}\\s*=`).test(l));
+    if (at < 0) section.splice(1, 0, `${key} = ${value}`);
+    else if (key in values) section[at] = `${key} = ${value}`;
+  }
+  lines.splice(start, next < 0 ? lines.length - start : next - start, ...section);
+  return lines.join("\n");
 }
 
 export function generatePatchedConfig(
@@ -200,12 +292,23 @@ export function generatePatchedConfig(
 
   if (spec.format === "json") {
     let data: Record<string, unknown> = {};
+    let hasComments = false;
     if (currentContent.trim()) {
+      let parsed: unknown;
       try {
-        data = JSON.parse(currentContent) as Record<string, unknown>;
+        parsed = JSON.parse(currentContent);
       } catch {
-        data = {};
+        try {
+          parsed = parseJsonc(currentContent);
+          hasComments = true;
+        } catch {
+          parsed = undefined;
+        }
       }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`${spec.name} config is not a valid JSON object. Fix the file first; nothing was changed.`);
+      }
+      data = parsed as Record<string, unknown>;
     }
 
     switch (spec.id) {
@@ -265,6 +368,50 @@ export function generatePatchedConfig(
         };
         break;
       }
+      case "zed": {
+        const languageModels = asObject(data.language_models);
+        const compatible = asObject(languageModels.openai_compatible);
+        const provider = asObject(compatible.cinnabargate);
+        data.language_models = {
+          ...languageModels,
+          openai_compatible: {
+            ...compatible,
+            cinnabargate: {
+              ...provider,
+              api_url: v1,
+              available_models: upsertEntry(provider.available_models, "name", {
+                name: model,
+                display_name: "CinnabarGate",
+                max_tokens: CONTEXT_TOKENS,
+              }),
+            },
+          },
+        };
+        break;
+      }
+      case "factory-droid": {
+        data.customModels = upsertEntry(data.customModels, "id", {
+          id: "custom:cinnabargate",
+          model,
+          displayName: "CinnabarGate",
+          baseUrl: v1,
+          apiKey: safeKey,
+          provider: "generic-chat-completion-api",
+        });
+        break;
+      }
+      case "nanocoder": {
+        const entry = { name: "CinnabarGate", baseUrl: v1, apiKey: safeKey, models: [model] };
+        const nanocoder = asObject(data.nanocoder);
+        // Nanocoder ignores the older top-level list once nanocoder.providers exists, so
+        // adding that key would hide the providers the user already has.
+        if (Array.isArray(data.providers) && !Array.isArray(nanocoder.providers)) {
+          data.providers = upsertEntry(data.providers, "name", entry);
+        } else {
+          data.nanocoder = { ...nanocoder, providers: upsertEntry(nanocoder.providers, "name", entry) };
+        }
+        break;
+      }
       default: {
         data.apiProvider = "openai";
         data.baseUrl = v1;
@@ -275,7 +422,26 @@ export function generatePatchedConfig(
       }
     }
 
-    return `${JSON.stringify(data, null, 2)}\n`;
+    return hasComments ? updateJsonc(currentContent, data) : `${JSON.stringify(data, null, 2)}\n`;
+  }
+
+  if (spec.id === "kimi-code") {
+    // TOML does not allow [providers.x] after "providers = {...}" or "providers.y = ...".
+    const rootKeys = currentContent.split(/^\s*\[/m)[0];
+    if (/^\s*(providers|models)\b[^\n=]*=/m.test(rootKeys)) {
+      throw new Error("Kimi Code config sets providers or models inline. Move them to [tables] first; nothing was changed.");
+    }
+    const withProvider = upsertTomlTable(currentContent, "providers.cinnabargate", {
+      type: '"openai"',
+      base_url: JSON.stringify(v1),
+      api_key: JSON.stringify(safeKey),
+    });
+    return upsertTomlTable(
+      withProvider,
+      "models.cinnabargate",
+      { provider: '"cinnabargate"', model: JSON.stringify(model) },
+      { max_context_size: String(CONTEXT_TOKENS), capabilities: '["tool_use"]' },
+    );
   }
 
   if (spec.format === "toml") {
