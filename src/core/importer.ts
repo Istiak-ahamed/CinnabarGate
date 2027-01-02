@@ -117,8 +117,13 @@ export function parseKeyImportText(content: string, filename = "import.txt"): De
     // ENV: KEY=value
     const eqIdx = line.indexOf("=");
     if (eqIdx > 0) {
-      const name = line.slice(0, eqIdx).trim();
-      const value = line.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+      // Shell profiles write `export NAME=value`, and .env files allow a comment after the value.
+      const name = line.slice(0, eqIdx).trim().replace(/^export\s+/, "");
+      const value = line
+        .slice(eqIdx + 1)
+        .trim()
+        .replace(/\s+#.*$/, "")
+        .replace(/^["']|["']$/g, "");
       if (value.length > 6 && !value.includes(" ")) {
         out.push({
           providerId: guessProviderFromKeyName(name),
