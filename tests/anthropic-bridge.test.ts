@@ -69,6 +69,7 @@ function assemble(list: Json[]): Json {
     } else if (e.type === "content_block_delta") {
       expect(e.index).toBe(open);
       if (e.delta.type === "text_delta") message.content[e.index].text += e.delta.text;
+      else if (e.delta.type === "thinking_delta") message.content[e.index].thinking += e.delta.thinking;
       else inputs[e.index] = (inputs[e.index] ?? "") + e.delta.partial_json;
     } else if (e.type === "content_block_stop") {
       expect(e.index).toBe(open);
@@ -215,5 +216,84 @@ describe("/v1/messages to an OpenAI-compatible provider", () => {
   it("passes an upstream error through with its status", async () => {
     const t = setup(() => Response.json({ error: { message: "bad model" } }, { status: 404 }));
     expect((await t.send({ stream: true })).status).toBe(404);
+  });
+
+  it("maps non-streaming reasoning_content to an Anthropic thinking block", async () => {
+    const t = setup(() => completion({ reasoning_content: "step 1", content: "answer" }));
+    expect(await (await t.send({})).json()).toMatchObject({
+      content: [
+        { type: "thinking", thinking: "step 1" },
+        { type: "text", text: "answer" },
+      ],
+      stop_reason: "end_turn",
+    });
+  });
+
+  it("streams reasoning_content as thinking_delta events ahead of text and tool calls", async () => {
+    const t = setup(() =>
+      sse([
+        delta({ reasoning_content: "think " }),
+        delta({ reasoning: "more" }),
+        delta({ content: "done" }),
+        tool(0, { name: "read_file", arguments: '{"path":"a.txt"}' }, "call_1"),
+        delta({}, "tool_calls"),
+        "data: [DONE]",
+      ]),
+    );
+    expect(assemble(await events(await t.send({ stream: true })))).toMatchObject({
+      content: [
+        { type: "thinking", thinking: "think more" },
+        { type: "text", text: "done" },
+        { type: "tool_use", id: "call_1", name: "read_file", input: { path: "a.txt" } },
+      ],
+      stop_reason: "tool_use",
+    });
+  });
+
+  it("maps Anthropic thinking budget_tokens to reasoning_effort", async () => {
+    const t = setup(() => completion({ content: "ok" }));
+    await t.send({ thinking: { type: "enabled", budget_tokens: 20000 } });
+    expect(t.sent().reasoning_effort).toBe("high");
+  });
+
+  it("forwards images inside tool_result blocks in a follow-up user multimodal message", async () => {
+    const t = setup(() => completion({ content: "saw screenshot" }));
+    await t.send({
+      messages: [
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "toolu_img", name: "screenshot", input: {} }],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_img",
+              content: [
+                { type: "text", text: "Captured viewport" },
+                { type: "image", source: { type: "base64", media_type: "image/png", data: "BBBB" } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(t.sent().messages).toEqual([
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "toolu_img", type: "function", function: { name: "screenshot", arguments: "{}" } }],
+      },
+      {
+        role: "tool",
+        tool_call_id: "toolu_img",
+        content: "Captured viewport\n[image attached in follow-up user message]",
+      },
+      {
+        role: "user",
+        content: [{ type: "image_url", image_url: { url: "data:image/png;base64,BBBB" } }],
+      },
+    ]);
   });
 });

@@ -24,6 +24,7 @@ export interface AnthropicRequestBody {
   top_p?: number;
   stream?: boolean;
   stop_sequences?: string[];
+  thinking?: { type?: string; budget_tokens?: number };
   tools?: Array<{ name: string; description?: string; input_schema?: Json }>;
   tool_choice?: { type: string; name?: string; disable_parallel_tool_use?: boolean };
 }
@@ -52,12 +53,23 @@ function imagePart(block: ContentBlock): Json | null {
   return url ? { type: "image_url", image_url: { url } } : null;
 }
 
-function toolResultText(block: ContentBlock): string {
+function toolResultParts(block: ContentBlock): { text: string; images: Json[] } {
   const blocks = blocksOf(block.content as string | ContentBlock[] | undefined);
   const text = textOf(blocks, "\n");
-  // Chat Completions tool messages are text only.
-  const omitted = blocks.some((b) => b.type !== "text") ? "[non-text tool output omitted]" : "";
-  return [block.is_error ? "Error:" : "", text, omitted].filter(Boolean).join("\n");
+  const images = blocks
+    .filter((b) => b.type === "image")
+    .flatMap((b): Json[] => {
+      const part = imagePart(b);
+      return part ? [part] : [];
+    });
+  // Chat Completions tool messages are text only; images are forwarded in a follow-up user message.
+  const hasOtherNonText = blocks.some((b) => b.type !== "text" && b.type !== "image");
+  const imageNote = images.length > 0 ? "[image attached in follow-up user message]" : "";
+  const omitted = hasOtherNonText ? "[non-text tool output omitted]" : "";
+  return {
+    text: [block.is_error ? "Error:" : "", text, imageNote, omitted].filter(Boolean).join("\n"),
+    images,
+  };
 }
 
 function toOpenAIMessages(message: AnthropicMessage): Json[] {
@@ -77,10 +89,15 @@ function toOpenAIMessages(message: AnthropicMessage): Json[] {
   }
 
   // Tool results must directly follow the assistant message that asked for them, so they come first.
+  const toolImages: Json[] = [];
   const out: Json[] = blocks
     .filter((b) => b.type === "tool_result")
-    .map((b) => ({ role: "tool", tool_call_id: b.tool_use_id, content: toolResultText(b) }));
-  const images = blocks.filter((b) => b.type === "image").flatMap((b) => imagePart(b) ?? []);
+    .map((b) => {
+      const { text, images } = toolResultParts(b);
+      toolImages.push(...images);
+      return { role: "tool", tool_call_id: b.tool_use_id, content: text };
+    });
+  const images = [...toolImages, ...blocks.filter((b) => b.type === "image").flatMap((b) => imagePart(b) ?? [])];
   const text = textOf(blocks);
   if (images.length > 0) {
     out.push({ role: "user", content: [...(text ? [{ type: "text", text }] : []), ...images] });
@@ -111,6 +128,10 @@ export function anthropicToOpenAIRequest(body: AnthropicRequestBody, targetModel
   if (body.temperature !== undefined) out.temperature = body.temperature;
   if (body.top_p !== undefined) out.top_p = body.top_p;
   if (body.stop_sequences !== undefined) out.stop = body.stop_sequences;
+  if (body.thinking?.type === "enabled") {
+    const budget = body.thinking.budget_tokens ?? 4096;
+    out.reasoning_effort = budget <= 2048 ? "low" : budget >= 16_000 ? "high" : "medium";
+  }
 
   // Tools without a schema run on Anthropic's servers (web search, for example). No other provider has them.
   const tools = (body.tools ?? []).filter((t) => t.input_schema);
@@ -146,9 +167,21 @@ function parseToolInput(args: string | undefined): Json {
 let fallbackIds = 0;
 const newToolId = () => `toolu_cg_${Date.now().toString(36)}_${(fallbackIds += 1)}`;
 
+function reasoningOf(obj: { reasoning_content?: unknown; reasoning?: unknown }): string {
+  if (typeof obj.reasoning_content === "string" && obj.reasoning_content) return obj.reasoning_content;
+  if (typeof obj.reasoning === "string" && obj.reasoning) return obj.reasoning;
+  return "";
+}
+
 export function openAIToAnthropicResponse(data: Json, requestedModel: string): Json {
   const choice = (Array.isArray(data.choices) ? (data.choices as Json[])[0] : undefined) ?? {};
-  const message = (choice.message ?? {}) as { content?: unknown; tool_calls?: OpenAIToolCall[] };
+  const message = (choice.message ?? {}) as {
+    content?: unknown;
+    reasoning_content?: unknown;
+    reasoning?: unknown;
+    tool_calls?: OpenAIToolCall[];
+  };
+  const thinking = reasoningOf(message);
   const text = typeof message.content === "string" ? message.content : "";
   const toolCalls = message.tool_calls ?? [];
   const usage = (data.usage ?? {}) as Record<string, number>;
@@ -159,7 +192,8 @@ export function openAIToAnthropicResponse(data: Json, requestedModel: string): J
     role: "assistant",
     model: requestedModel,
     content: [
-      ...(text || toolCalls.length === 0 ? [{ type: "text", text }] : []),
+      ...(thinking ? [{ type: "thinking", thinking }] : []),
+      ...(text || (toolCalls.length === 0 && !thinking) ? [{ type: "text", text }] : []),
       ...toolCalls.map((call) => ({
         type: "tool_use",
         id: call.id || newToolId(),
@@ -194,7 +228,7 @@ export function openAIToAnthropicStream(requestedModel: string): TransformStream
   let started = false;
   let ended = false;
   let blockIndex = -1;
-  let open: "text" | "tool" | null = null;
+  let open: "thinking" | "text" | "tool" | null = null;
   let liveTool: number | null = null;
   let lateText = "";
   let finishReason: unknown = null;
@@ -221,7 +255,7 @@ export function openAIToAnthropicStream(requestedModel: string): TransformStream
     controller.enqueue(encoder.encode(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`));
   }
 
-  function openBlock(controller: Controller, kind: "text" | "tool", block: Json): void {
+  function openBlock(controller: Controller, kind: "thinking" | "text" | "tool", block: Json): void {
     closeBlock(controller);
     blockIndex += 1;
     open = kind;
@@ -232,6 +266,11 @@ export function openAIToAnthropicStream(requestedModel: string): TransformStream
     if (open === null) return;
     emit(controller, "content_block_stop", { index: blockIndex });
     open = null;
+  }
+
+  function sendThinking(controller: Controller, thinking: string): void {
+    if (open !== "thinking") openBlock(controller, "thinking", { type: "thinking", thinking: "" });
+    emit(controller, "content_block_delta", { index: blockIndex, delta: { type: "thinking_delta", thinking } });
   }
 
   function sendText(controller: Controller, text: string): void {
@@ -292,7 +331,16 @@ export function openAIToAnthropicStream(requestedModel: string): TransformStream
     }
     const choice = Array.isArray(chunk.choices) ? (chunk.choices as Json[])[0] : undefined;
     if (!choice) return;
-    const delta = (choice.delta ?? {}) as { content?: unknown; tool_calls?: OpenAIToolCall[] };
+    const delta = (choice.delta ?? {}) as {
+      content?: unknown;
+      reasoning_content?: unknown;
+      reasoning?: unknown;
+      tool_calls?: OpenAIToolCall[];
+    };
+    const thinking = reasoningOf(delta);
+    if (thinking && tools.size === 0) {
+      sendThinking(controller, thinking);
+    }
     if (typeof delta.content === "string" && delta.content) {
       if (tools.size === 0) sendText(controller, delta.content);
       else lateText += delta.content;
