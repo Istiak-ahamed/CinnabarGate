@@ -279,6 +279,39 @@ function upsertTomlTable(
   return lines.join("\n");
 }
 
+/** Sets top-level keys in a YAML file and leaves every other line as it is. */
+function upsertYamlKeys(content: string, values: Record<string, string>, agent: string): string {
+  const scalar = (value: string) => (/^[\w./:@-]+$/.test(value) ? value : JSON.stringify(value));
+  const entries = Object.entries(values);
+  if (!content.trim()) {
+    return ["# Managed by CinnabarGate", ...entries.map(([key, value]) => `${key}: ${scalar(value)}`), ""].join("\n");
+  }
+  if (/^\s*[{[]/.test(content)) {
+    throw new Error(`${agent} config uses inline YAML ({...}). Write it as one key per line first; nothing was changed.`);
+  }
+
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const lines = content.split(/\r?\n/);
+  for (const [key, value] of entries) {
+    const isKey = new RegExp(`^(?:${key}|"${key}"|'${key}')\\s*:(?:\\s|$)`);
+    const at = lines.findIndex((line) => isKey.test(line));
+    if (at < 0) {
+      // Before trailing blank lines, so repeated patches do not add more of them.
+      let end = lines.length;
+      while (end > 0 && lines[end - 1].trim() === "") end -= 1;
+      lines.splice(end, 0, `${key}: ${scalar(value)}`);
+      continue;
+    }
+    // The old value may continue on indented lines, or as a list at the same indent.
+    let next = at + 1;
+    while (next < lines.length && /^(?:\s+\S|- )/.test(lines[next])) next += 1;
+    // A "#" inside quotes belongs to the old value, which may be a secret, so it is not kept.
+    const comment = next === at + 1 ? (/^[^"'#]*?(\s+#.*)$/.exec(lines[at])?.[1] ?? "") : "";
+    lines.splice(at, next - at, `${key}: ${scalar(value)}${comment}`);
+  }
+  return lines.join(eol).replace(/(?:\r?\n)*$/, eol);
+}
+
 export function generatePatchedConfig(
   spec: AgentSpec,
   currentContent: string,
@@ -462,24 +495,18 @@ export function generatePatchedConfig(
   }
 
   // YAML format (aider, goose)
-  if (spec.id === "aider") {
-    const lines = [
-      "# Managed by CinnabarGate",
-      `openai-api-base: ${v1}`,
-      `openai-api-key: ${safeKey}`,
-      `model: openai/${model}`,
-    ];
-    return `${lines.join("\n")}\n`;
-  }
-
-  const lines = [
-    "# Managed by CinnabarGate",
-    `GOOSE_PROVIDER: openai`,
-    `OPENAI_HOST: ${base}`,
-    `OPENAI_BASE_PATH: v1/chat/completions`,
-    `GOOSE_MODEL: ${model}`,
-  ];
-  return `${lines.join("\n")}\n`;
+  return upsertYamlKeys(
+    currentContent,
+    spec.id === "aider"
+      ? { "openai-api-base": v1, "openai-api-key": safeKey, model: `openai/${model}` }
+      : {
+          GOOSE_PROVIDER: "openai",
+          OPENAI_HOST: base,
+          OPENAI_BASE_PATH: "v1/chat/completions",
+          GOOSE_MODEL: model,
+        },
+    spec.name,
+  );
 }
 
 export interface DiffLine {
